@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../data/models/budget_model.dart';
 import '../../data/repositories/budget_repository.dart';
 import 'notification_service.dart';
 
@@ -16,10 +17,11 @@ class BudgetAlertService {
 
   static const List<int> thresholds = [75, 90, 100];
 
-  /// Call after an expense is saved or changed. Never throws.
-  static Future<void> evaluate() async {
+  /// Call after an expense is saved or changed. Never throws. Pass [budgets]
+  /// when they were just loaded, so they are not queried a second time.
+  static Future<void> evaluate({List<BudgetModel>? budgets}) async {
     try {
-      final budgets = await BudgetRepository().getActiveBudgets();
+      budgets ??= await BudgetRepository().getActiveBudgets();
       final prefs = await SharedPreferences.getInstance();
 
       for (final b in budgets) {

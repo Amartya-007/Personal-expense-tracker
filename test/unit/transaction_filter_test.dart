@@ -21,7 +21,9 @@ void main() {
     databaseFactory = databaseFactoryFfi;
 
     tempDir = await Directory.systemTemp.createTemp('mykhata_test_filter_');
-    DatabaseHelper.setCustomDatabasePath(p.join(tempDir!.path, 'mykhata_filter.db'));
+    DatabaseHelper.setCustomDatabasePath(
+      p.join(tempDir!.path, 'mykhata_filter.db'),
+    );
 
     dbHelper = DatabaseHelper.instance;
     await dbHelper.database;
@@ -54,8 +56,8 @@ void main() {
       await db.insert('accounts', {
         'id': 'acc_sbi',
         'name': 'SBI Bank Account',
-        'current_balance': 50000.0,
-        'initial_balance': 50000.0,
+        'current_balance': 5000000, // paise
+        'initial_balance': 5000000,
         'is_active': 1,
         'is_primary': 1,
         'created_at': now.millisecondsSinceEpoch,
@@ -74,10 +76,7 @@ void main() {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
       // Seed Tag
-      await db.insert('tags', {
-        'id': 'tag_home',
-        'name': 'HomeExpenses',
-      });
+      await db.insert('tags', {'id': 'tag_home', 'name': 'HomeExpenses'});
 
       // Transaction 1: Amazon Groceries with Tag
       final tx1 = TransactionModel(
@@ -130,41 +129,57 @@ void main() {
       await repository.createTransaction(tx3);
 
       // 1. Search partial merchant/description "Amazon" -> matches tx1 and tx2 (note contains Amazon Pay)
-      final searchAmazon = await repository.getTransactionsPaged(searchQuery: 'amazon');
+      final searchAmazon = await repository.getTransactionsPaged(
+        searchQuery: 'amazon',
+      );
       expect(searchAmazon.length, equals(2));
       expect(searchAmazon.map((t) => t.id), containsAll(['tx_1', 'tx_2']));
 
       // 2. Search category "Groceries" -> matches tx1
-      final searchCat = await repository.getTransactionsPaged(searchQuery: 'groceries');
+      final searchCat = await repository.getTransactionsPaged(
+        searchQuery: 'groceries',
+      );
       expect(searchCat.length, equals(1));
       expect(searchCat.first.id, equals('tx_1'));
 
       // 3. Search note "vegetable" -> matches tx1
-      final searchNote = await repository.getTransactionsPaged(searchQuery: 'vegetable');
+      final searchNote = await repository.getTransactionsPaged(
+        searchQuery: 'vegetable',
+      );
       expect(searchNote.length, equals(1));
       expect(searchNote.first.id, equals('tx_1'));
 
       // 4. Search tag "HomeExpenses" -> matches tx1
-      final searchTag = await repository.getTransactionsPaged(searchQuery: 'HomeExpenses');
+      final searchTag = await repository.getTransactionsPaged(
+        searchQuery: 'HomeExpenses',
+      );
       expect(searchTag.length, equals(1));
       expect(searchTag.first.id, equals('tx_1'));
 
       // 5. Search account "SBI" -> matches tx1, tx2, tx3
-      final searchAcc = await repository.getTransactionsPaged(searchQuery: 'SBI');
+      final searchAcc = await repository.getTransactionsPaged(
+        searchQuery: 'SBI',
+      );
       expect(searchAcc.length, equals(3));
 
       // 6. Search location "Indiranagar" -> matches tx2
-      final searchLoc = await repository.getTransactionsPaged(searchQuery: 'Indiranagar');
+      final searchLoc = await repository.getTransactionsPaged(
+        searchQuery: 'Indiranagar',
+      );
       expect(searchLoc.length, equals(1));
       expect(searchLoc.first.id, equals('tx_2'));
 
       // 7. Search numeric amount "1499" or "450"
-      final searchAmount = await repository.getTransactionsPaged(searchQuery: '450');
+      final searchAmount = await repository.getTransactionsPaged(
+        searchQuery: '450',
+      );
       expect(searchAmount.length, equals(1));
       expect(searchAmount.first.id, equals('tx_2'));
 
       // 8. Search amount condition "above 50000" -> matches tx3 (85000)
-      final searchAbove = await repository.getTransactionsPaged(searchQuery: 'above 50000');
+      final searchAbove = await repository.getTransactionsPaged(
+        searchQuery: 'above 50000',
+      );
       expect(searchAbove.length, equals(1));
       expect(searchAbove.first.id, equals('tx_3'));
     });
@@ -176,10 +191,20 @@ void main() {
       await db.insert('accounts', {
         'id': 'acc_1',
         'name': 'Primary Bank',
-        'current_balance': 100000.0,
-        'initial_balance': 100000.0,
+        'current_balance': 10000000, // paise
+        'initial_balance': 10000000,
         'is_active': 1,
         'is_primary': 1,
+        'created_at': now.millisecondsSinceEpoch,
+        'updated_at': now.millisecondsSinceEpoch,
+      });
+      await db.insert('accounts', {
+        'id': 'acc_2',
+        'name': 'Savings',
+        'current_balance': 0,
+        'initial_balance': 0,
+        'is_active': 1,
+        'is_primary': 0,
         'created_at': now.millisecondsSinceEpoch,
         'updated_at': now.millisecondsSinceEpoch,
       });
@@ -227,7 +252,7 @@ void main() {
         description: 'Transfer to Savings',
         paymentMethod: 'Net Banking',
         accountId: 'acc_1',
-        destinationAccountId: 'acc_1',
+        destinationAccountId: 'acc_2',
         date: now,
         createdAt: now,
         updatedAt: now,
@@ -246,41 +271,47 @@ void main() {
       // Transfer (5000) is NOT added to expenses or income!
     });
 
-    test('TransactionFilter state and DateFilters periods work as expected', () {
-      final now = DateTime(2026, 10, 12, 11, 30);
+    test(
+      'TransactionFilter state and DateFilters periods work as expected',
+      () {
+        final now = DateTime(2026, 10, 12, 11, 30);
 
-      // DateFilters range tests
-      final todayRange = DateFilters.rangeFor('Today', now: now);
-      expect(todayRange, isNotNull);
-      expect(todayRange!.start, equals(DateTime(2026, 10, 12, 0, 0, 0, 0)));
-      expect(todayRange.end, equals(DateTime(2026, 10, 12, 23, 59, 59, 999)));
+        // DateFilters range tests
+        final todayRange = DateFilters.rangeFor('Today', now: now);
+        expect(todayRange, isNotNull);
+        expect(todayRange!.start, equals(DateTime(2026, 10, 12, 0, 0, 0, 0)));
+        expect(todayRange.end, equals(DateTime(2026, 10, 12, 23, 59, 59, 999)));
 
-      final lastMonthRange = DateFilters.rangeFor('Last Month', now: now);
-      expect(lastMonthRange, isNotNull);
-      expect(lastMonthRange!.start, equals(DateTime(2026, 9, 1, 0, 0, 0, 0)));
-      expect(lastMonthRange.end, equals(DateTime(2026, 9, 30, 23, 59, 59, 999)));
+        final lastMonthRange = DateFilters.rangeFor('Last Month', now: now);
+        expect(lastMonthRange, isNotNull);
+        expect(lastMonthRange!.start, equals(DateTime(2026, 9, 1, 0, 0, 0, 0)));
+        expect(
+          lastMonthRange.end,
+          equals(DateTime(2026, 9, 30, 23, 59, 59, 999)),
+        );
 
-      // TransactionFilter active count test
-      const defaultFilter = TransactionFilter();
-      expect(defaultFilter.hasAnyFilter, isFalse);
-      expect(defaultFilter.activeFilterCount, equals(0));
+        // TransactionFilter active count test
+        const defaultFilter = TransactionFilter();
+        expect(defaultFilter.hasAnyFilter, isFalse);
+        expect(defaultFilter.activeFilterCount, equals(0));
 
-      final activeFilter = defaultFilter.copyWith(
-        type: 'expense',
-        datePeriod: 'This Month',
-        minAmount: 100.0,
-        categoryIds: ['cat_food'],
-        paymentMethods: ['UPI'],
-      );
+        final activeFilter = defaultFilter.copyWith(
+          type: 'expense',
+          datePeriod: 'This Month',
+          minAmount: 100.0,
+          categoryIds: ['cat_food'],
+          paymentMethods: ['UPI'],
+        );
 
-      expect(activeFilter.hasAnyFilter, isTrue);
-      expect(activeFilter.hasAdvancedFilters, isTrue);
-      expect(activeFilter.activeFilterCount, equals(5));
+        expect(activeFilter.hasAnyFilter, isTrue);
+        expect(activeFilter.hasAdvancedFilters, isTrue);
+        expect(activeFilter.activeFilterCount, equals(5));
 
-      // Clear filter test
-      final cleared = activeFilter.clearAll();
-      expect(cleared.hasAnyFilter, isFalse);
-      expect(cleared.activeFilterCount, equals(0));
-    });
+        // Clear filter test
+        final cleared = activeFilter.clearAll();
+        expect(cleared.hasAnyFilter, isFalse);
+        expect(cleared.activeFilterCount, equals(0));
+      },
+    );
   });
 }

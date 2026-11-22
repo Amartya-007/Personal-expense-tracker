@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:csv/csv.dart';
@@ -8,10 +7,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../../core/constants/app_constants.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
 
 class ExportService {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
@@ -116,7 +115,8 @@ class ExportService {
           r['id'],
           dateStr,
           r['type'],
-          r['amount'],
+          // Rupees with exactly two decimals, from integer paise.
+          Money.fromPaise((r['amount'] as num).round()).toStringAsFixed(2),
           r['description'],
           r['category'] ?? '',
           r['payment_method'],
@@ -148,67 +148,6 @@ class ExportService {
     } catch (e, st) {
       await AppLogger.error(
         'exportToCsv failed',
-        error: e,
-        stackTrace: st,
-        category: LogCategory.exportData,
-      );
-      rethrow;
-    }
-  }
-
-  /// Exports full structured JSON application data covering all database entities.
-  Future<File> exportToJson() async {
-    AppLogger.info('JSON export started', category: LogCategory.exportData);
-    try {
-      final db = await _dbHelper.database;
-      final docsDir = await _getDocsDirectory();
-
-      final accounts = await db.query('accounts');
-      final categories = await db.query('categories');
-      final categoryRules = await db.query('category_rules');
-      final tags = await db.query('tags');
-      final transactions = await db.query('transactions');
-      final transactionTags = await db.query('transaction_tags');
-      final receipts = await db.query('receipts');
-      final budgets = await db.query('budgets');
-      final recurringPayments = await db.query('recurring_payments');
-      final smsQueue = await db.query('sms_review_queue');
-      final balanceAdjustments = await db.query('balance_adjustments');
-
-      final exportData = {
-        'version': AppConstants.backupVersion,
-        'createdAt': DateTime.now().toIso8601String(),
-        'appName': AppConstants.appName,
-        'accounts': accounts,
-        'categories': categories,
-        'category_rules': categoryRules,
-        'tags': tags,
-        'transactions': transactions,
-        'transaction_tags': transactionTags,
-        'receipts': receipts,
-        'budgets': budgets,
-        'recurring_payments': recurringPayments,
-        'sms_review_queue': smsQueue,
-        'balance_adjustments': balanceAdjustments,
-      };
-
-      final file = File(
-        p.join(
-          docsDir.path,
-          'MyKhata_Data_${DateTime.now().millisecondsSinceEpoch}.json',
-        ),
-      );
-
-      await file.writeAsString(jsonEncode(exportData));
-      await AppLogger.info(
-        'Full data exported to JSON',
-        category: LogCategory.exportData,
-        details: '${transactions.length} transactions',
-      );
-      return file;
-    } catch (e, st) {
-      await AppLogger.error(
-        'exportToJson failed',
         error: e,
         stackTrace: st,
         category: LogCategory.exportData,
@@ -352,7 +291,7 @@ class ExportService {
         final date = DateTime.fromMillisecondsSinceEpoch(
           (r['date'] as num?)?.toInt() ?? 0,
         );
-        final amount = (r['amount'] as num?)?.toDouble() ?? 0.0;
+        final amount = Money.rupeesFromDb(r['amount']) ?? 0.0;
         final type = pdfSafeText(r['type'], fallback: 'UNKNOWN').toUpperCase();
 
         return <pw.Widget>[
@@ -373,17 +312,20 @@ class ExportService {
         ];
       }).toList();
 
-      final income = txs.fold<double>(0, (sum, r) {
-        final amount = (r['amount'] as num?)?.toDouble() ?? 0;
-        final type = (r['type'] as String? ?? '').toLowerCase();
-        return sum + (type == 'income' ? amount.abs() : 0);
-      });
-      final expenses = txs.fold<double>(0, (sum, r) {
-        final amount = (r['amount'] as num?)?.toDouble() ?? 0;
-        final type = (r['type'] as String? ?? '').toLowerCase();
-        return sum + (type == 'expense' ? amount.abs() : 0);
-      });
-
+      // Totals cover the whole range, not just the 500 rows listed above.
+      final totalsRes = await db.rawQuery(
+        '''
+        SELECT COUNT(*) AS n,
+          SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) AS income,
+          SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) AS expenses
+        FROM transactions
+        WHERE deleted_at IS NULL AND date >= ? AND date <= ?
+        ''',
+        [startMs, endMs],
+      );
+      final txCount = (totalsRes.first['n'] as num?)?.toInt() ?? 0;
+      final income = Money.rupeesFromDb(totalsRes.first['income']) ?? 0.0;
+      final expenses = Money.rupeesFromDb(totalsRes.first['expenses']) ?? 0.0;
       final periodLabel = startDate == null && endDate == null
           ? 'All available dates'
           : '${startDate == null ? 'Beginning' : dateLabel(startDate)}'
@@ -483,7 +425,7 @@ class ExportService {
             pw.SizedBox(height: 14),
             pw.Row(
               children: [
-                _summaryCard('TRANSACTIONS', '${txs.length}', PdfColors.indigo700),
+                _summaryCard('TRANSACTIONS', '$txCount', PdfColors.indigo700),
                 pw.SizedBox(width: 8),
                 _summaryCard('INCOME', 'INR ${income.toStringAsFixed(2)}', PdfColors.green700),
                 pw.SizedBox(width: 8),

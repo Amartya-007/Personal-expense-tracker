@@ -1,14 +1,11 @@
 class AppConstants {
   static const String appName = 'MyKhata';
-  static const String currencySymbol = '₹';
-  static const String currencyCode = 'INR';
 
   // Payment methods offered across the app (add transaction, filters).
   static const List<String> paymentMethods = ['UPI', 'Cash', 'Debit Card'];
 
   // DB Pagination
   static const int defaultPageSize = 30;
-  static const int undoDurationSeconds = 10;
 
   // Preferences Keys
   static const String prefDefaultUpiAccount = 'default_upi_account_id';
@@ -21,6 +18,15 @@ class AppConstants {
   static const String prefHapticsEnabled = 'haptics_enabled';
   static const String prefPrivacyMode = 'privacy_mode_enabled';
   static const String prefSavedViews = 'saved_views_json';
+
+  /// Local reminders before recurring payments are due (off by default).
+  static const String prefRecurringRemindersEnabled =
+      'recurring_reminders_enabled';
+  static const bool defaultRecurringRemindersEnabled = false;
+
+  /// Days before the due date that a reminder fires (1, 2 or 3).
+  static const String prefReminderLeadDays = 'reminder_lead_days';
+  static const int defaultReminderLeadDays = 1;
 
   // Database
   // BUG FIX: single source of truth for the DB file name used by both

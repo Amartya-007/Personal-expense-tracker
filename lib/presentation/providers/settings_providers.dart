@@ -89,7 +89,8 @@ class UserNameNotifier extends StateNotifier<String> {
 class BoolPrefNotifier extends StateNotifier<bool> {
   final String _key;
 
-  BoolPrefNotifier(this._key, {bool defaultValue = true}) : super(defaultValue) {
+  BoolPrefNotifier(this._key, {bool defaultValue = true})
+    : super(defaultValue) {
     _load();
   }
 
@@ -112,10 +113,11 @@ class BoolPrefNotifier extends StateNotifier<bool> {
 }
 
 /// Auto-detect bank SMS into the review queue.
-final autoSmsDetectionProvider =
-    StateNotifierProvider<BoolPrefNotifier, bool>((ref) {
-      return BoolPrefNotifier(AppConstants.prefAutoSmsDetection);
-    });
+final autoSmsDetectionProvider = StateNotifierProvider<BoolPrefNotifier, bool>((
+  ref,
+) {
+  return BoolPrefNotifier(AppConstants.prefAutoSmsDetection);
+});
 
 /// Save the current location with a transaction when it is saved.
 final autoLocationCaptureProvider =
@@ -123,16 +125,55 @@ final autoLocationCaptureProvider =
       return BoolPrefNotifier(AppConstants.prefAutoLocationCapture);
     });
 
+/// Local reminders before recurring payments are due.
+final recurringRemindersProvider =
+    StateNotifierProvider<BoolPrefNotifier, bool>((ref) {
+      return BoolPrefNotifier(
+        AppConstants.prefRecurringRemindersEnabled,
+        defaultValue: AppConstants.defaultRecurringRemindersEnabled,
+      );
+    });
+
+/// How many days before the due date a reminder fires (1, 2 or 3).
+final reminderLeadDaysProvider =
+    StateNotifierProvider<ReminderLeadDaysNotifier, int>(
+      (ref) => ReminderLeadDaysNotifier(),
+    );
+
+class ReminderLeadDaysNotifier extends StateNotifier<int> {
+  ReminderLeadDaysNotifier() : super(AppConstants.defaultReminderLeadDays) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    state = (prefs.getInt(AppConstants.prefReminderLeadDays) ?? state).clamp(
+      1,
+      3,
+    );
+  }
+
+  Future<void> set(int days) async {
+    final value = days.clamp(1, 3);
+    state = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(AppConstants.prefReminderLeadDays, value);
+  }
+}
+
 final mainTabProvider = StateProvider<int>((ref) => 0);
 
-final hapticsEnabledProvider =
-    StateNotifierProvider<HapticsNotifier, bool>((ref) => HapticsNotifier());
+final hapticsEnabledProvider = StateNotifierProvider<HapticsNotifier, bool>(
+  (ref) => HapticsNotifier(),
+);
 
 /// Privacy mode (hide sensitive amounts across screens).
-final privacyModeProvider =
-    StateNotifierProvider<BoolPrefNotifier, bool>((ref) {
-      return BoolPrefNotifier(AppConstants.prefPrivacyMode, defaultValue: false);
-    });
+final privacyModeProvider = StateNotifierProvider<BoolPrefNotifier, bool>((
+  ref,
+) {
+  return BoolPrefNotifier(AppConstants.prefPrivacyMode, defaultValue: false);
+});
 
 /// Haptic feedback on/off. Mirrors the value into [AppHaptics.enabled], which
 /// the shared widgets read, so a change takes effect everywhere at once.

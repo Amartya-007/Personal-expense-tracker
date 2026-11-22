@@ -51,14 +51,14 @@ void main() {
       expect(dueWithinDays(items, now: now), 0);
     });
 
-    test('a rule due yesterday is excluded', () {
+    test('an overdue rule (due yesterday) is included', () {
       final items = [
         _rule(
           id: '-1',
           nextDueDate: startOfToday.subtract(const Duration(days: 1)),
         ),
       ];
-      expect(dueWithinDays(items, now: now), 0);
+      expect(dueWithinDays(items, now: now), 1);
     });
 
     test('an inactive rule due this week is excluded', () {
@@ -87,10 +87,11 @@ void main() {
           isActive: false,
         ),
       ];
-      expect(dueWithinDays(items, now: now), 2);
+      expect(dueWithinDays(items, now: now), 3);
       expect(dueWithinDaysList(items, now: now).map((r) => r.id).toList(), [
         'today',
         '+7',
+        '-1',
       ]);
     });
   });

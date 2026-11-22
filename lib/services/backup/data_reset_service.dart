@@ -8,6 +8,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../sms/sms_capture_service.dart';
 import 'backup_service.dart';
 
 /// Thrown when "delete all data" did not complete. [message] is safe to show
@@ -38,7 +39,7 @@ class DataResetService {
   /// 4. Personal preferences are reset and onboarding is shown again.
   ///
   /// Settings such as theme, biometric lock and the SMS/location switches are
-  /// kept. Steps 3 and 4 run only after the data is gone and cannot undo it,
+  /// kept. Messages captured natively and still waiting are discarded too. Steps 3 and 4 run only after the data is gone and cannot undo it,
   /// so their failures are logged rather than thrown.
   Future<void> deleteAllData() async {
     AppLogger.info(
@@ -60,24 +61,28 @@ class DataResetService {
       );
     }
 
-    // 2. Atomic database wipe.
-    try {
-      await DatabaseHelper.instance.deleteAllUserData();
-    } catch (e, stack) {
-      await AppLogger.error(
-        'Delete all data failed; database left unchanged',
-        error: e,
-        stackTrace: stack,
-        category: LogCategory.settings,
-      );
-      throw const DataResetException(
-        'Deleting failed, so your data was not changed.',
-      );
-    }
+    // Background SMS processing pauses while the data is wiped.
+    await DatabaseHelper.instance.runMaintenance(() async {
+      // 2. Atomic database wipe.
+      try {
+        await DatabaseHelper.instance.deleteAllUserData();
+      } catch (e, stack) {
+        await AppLogger.error(
+          'Delete all data failed; database left unchanged',
+          error: e,
+          stackTrace: stack,
+          category: LogCategory.settings,
+        );
+        throw const DataResetException(
+          'Deleting failed, so your data was not changed.',
+        );
+      }
 
-    // 3 and 4: the data is gone; finish cleaning up on a best-effort basis.
-    await _deleteReceiptFiles();
-    await _resetPersonalPreferences();
+      // 3 and 4: the data is gone; finish cleaning up on a best-effort basis.
+      await _deleteReceiptFiles();
+      await SmsCaptureService.clearPending();
+      await _resetPersonalPreferences();
+    });
     AppLogger.info(
       'Delete all data completed',
       category: LogCategory.settings,
@@ -112,6 +117,11 @@ class DataResetService {
       await prefs.remove(AppConstants.prefUserName);
       // Pointed at an account that no longer exists.
       await prefs.remove(AppConstants.prefDefaultUpiAccount);
+      // Saved filters and per-budget alert markers belong to the deleted data.
+      await prefs.remove(AppConstants.prefSavedViews);
+      for (final key in prefs.getKeys().toList()) {
+        if (key.startsWith('budget_alert_')) await prefs.remove(key);
+      }
       // Back to the first-run flow, which creates the first account.
       await prefs.setBool(AppConstants.prefIsOnboardingComplete, false);
     } catch (e, stack) {

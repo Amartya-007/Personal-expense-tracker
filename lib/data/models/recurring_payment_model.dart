@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class RecurringPaymentModel {
   final String id;
   final String name;
@@ -33,7 +35,7 @@ class RecurringPaymentModel {
     return {
       'id': id,
       'name': name,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'category_id': categoryId,
       'account_id': accountId,
       'payment_method': paymentMethod,
@@ -49,7 +51,7 @@ class RecurringPaymentModel {
     return RecurringPaymentModel(
       id: map['id'] as String,
       name: map['name'] as String,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       categoryId: map['category_id'] as String,
       categoryName: map['category_name'] as String?,
       accountId: map['account_id'] as String,

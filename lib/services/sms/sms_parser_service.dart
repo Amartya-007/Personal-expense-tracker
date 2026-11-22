@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
 import '../../data/models/sms_review_model.dart';
@@ -14,6 +14,7 @@ import 'bank_parsers/generic_bank_parser.dart';
 import 'bank_parsers/hdfc_parser.dart';
 import 'bank_parsers/sbi_parser.dart';
 import 'sms_capture_service.dart';
+import 'sms_sender_filter.dart';
 
 class SmsParserService {
   final List<BankParserInterface> _parsers = [
@@ -26,11 +27,6 @@ class SmsParserService {
 
   final SmsRepository _smsRepo = SmsRepository();
   final Uuid _uuid = const Uuid();
-
-  // Legacy channel kept for the manual inbox scan path (SmsReviewScreen sync button).
-  static const MethodChannel _channel = MethodChannel(
-    'com.MyKhata.mykhata/sms',
-  );
 
   /// Parses a single raw SMS and returns a [SmsReviewModel] ready for the
   /// review queue, or [null] when the message is not a recognised bank SMS.
@@ -144,7 +140,7 @@ class SmsParserService {
     return (added: added, duplicate: duplicate, unrecognized: unrecognized);
   }
 
-  /// Reads the SMS inbox history via the legacy MethodChannel and queues any
+  /// Reads the SMS inbox history and queues any
   /// unprocessed bank transactions for user review.
   ///
   /// Used by the manual "Scan Inbox" button on [SmsReviewScreen].
@@ -155,11 +151,8 @@ class SmsParserService {
         category: LogCategory.sms,
         details: 'limit $limit',
       );
-      final List<dynamic>? rawList = await _channel.invokeMethod(
-        'getInboxSms',
-        {'limit': limit},
-      );
-      if (rawList == null || rawList.isEmpty) {
+      final rawList = await SmsCaptureService.readInbox(limit);
+      if (rawList.isEmpty) {
         AppLogger.info(
           'Inbox SMS scan completed',
           category: LogCategory.sms,
@@ -173,19 +166,16 @@ class SmsParserService {
       int skippedCount = 0;
       final parsersUsed = <String, int>{};
       for (final raw in rawList) {
-        if (raw is! Map) {
+        if (!SmsSenderFilter.isSupported(raw.sender)) {
           skippedCount++;
           continue;
         }
-        final sender = raw['sender']?.toString() ?? '';
-        final body = raw['body']?.toString() ?? '';
-        final msgId = raw['id']?.toString();
-        final dateMs = raw['date'] as int?;
-        final date = dateMs != null
-            ? DateTime.fromMillisecondsSinceEpoch(dateMs)
-            : DateTime.now();
-
-        final parsed = _parse(sender, body, date: date, messageId: msgId);
+        final parsed = _parse(
+          raw.sender,
+          raw.body,
+          date: raw.receivedAt,
+          messageId: raw.id,
+        );
         final model = parsed.model;
         if (model == null) {
           skippedCount++;
@@ -249,8 +239,20 @@ class SmsParserService {
 
   static Future<int>? _processing;
 
+  static const _collapseDoneKey = 'sms_collapse_duplicates_done';
+
+  /// Copies queued before duplicates were checked: keeps one of each, once.
+  Future<void> _collapseOnce() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_collapseDoneKey) ?? false) return;
+    await _smsRepo.collapseDuplicateDetected();
+    await prefs.setBool(_collapseDoneKey, true);
+  }
+
   Future<int> _processPendingMessages({bool force = false}) async {
     try {
+      if (DatabaseHelper.isMaintenance) return 0;
+      await _collapseOnce();
       if (!force) {
         final prefs = await SharedPreferences.getInstance();
         if (!(prefs.getBool(AppConstants.prefAutoSmsDetection) ?? true)) {
@@ -281,6 +283,11 @@ class SmsParserService {
         // Always acknowledge — even unparseable messages must not be
         // re-processed on every resume.
         acknowledgedIds.add(message.id);
+
+        if (!SmsSenderFilter.isSupported(message.sender)) {
+          skippedCount++;
+          continue;
+        }
 
         final parsed = _parse(
           message.sender,

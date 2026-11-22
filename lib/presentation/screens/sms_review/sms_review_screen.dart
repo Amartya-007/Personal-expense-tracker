@@ -16,9 +16,9 @@ import '../../../data/models/sms_review_model.dart';
 import '../../../data/models/transaction_model.dart';
 import '../add_transaction/add_transaction_screen.dart';
 import '../../providers/account_providers.dart';
+import '../../providers/data_refresh.dart';
 import '../../providers/sms_review_providers.dart';
 import '../../providers/settings_providers.dart';
-import '../../providers/transaction_providers.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_dropdown.dart';
 import '../../widgets/app_sheets.dart';
@@ -43,6 +43,16 @@ class _SmsReviewScreenState extends ConsumerState<SmsReviewScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Pick up messages captured while the app was closed. Opening the list no
+    // longer does this on every tab load.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPending());
+  }
+
+  Future<void> _syncPending() async {
+    final added = await ref
+        .read(smsParserServiceProvider)
+        .processPendingMessages();
+    if (added > 0 && mounted) ref.invalidate(smsQueueProvider);
   }
 
   @override
@@ -320,7 +330,6 @@ class _MessageList extends ConsumerWidget {
     ref.read(smsBatchProcessingProvider.notifier).state = true;
     var added = 0;
     try {
-      final txNotifier = ref.read(transactionListProvider.notifier);
       final repo = ref.read(smsRepositoryProvider);
       for (final sms in matched) {
         final account = smsBestMatchAccount(sms, accounts);
@@ -339,12 +348,9 @@ class _MessageList extends ConsumerWidget {
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         );
-        await txNotifier.createTransaction(tx);
-        await repo.updateStatus(sms.id, 'added');
+        await repo.confirmAsTransaction(sms.id, tx);
         added++;
       }
-      // Reload the queue once, after the whole batch.
-      await ref.read(smsQueueProvider(tab).notifier).loadQueue();
       AppHaptics.success();
       messenger.showSnackBar(
         SnackBar(content: Text('Added $added transactions.')),
@@ -354,6 +360,9 @@ class _MessageList extends ConsumerWidget {
         SnackBar(content: Text('Failed to add transactions: $e')),
       );
     } finally {
+      // Reload once after the batch, also when it stopped half way.
+      await ref.read(smsQueueProvider(tab).notifier).loadQueue();
+      if (added > 0) await refreshAllAppData(ref);
       ref.read(smsBatchProcessingProvider.notifier).state = false;
     }
   }
@@ -525,11 +534,16 @@ class _SmsCardState extends ConsumerState<_SmsCard> {
       smsBestMatchAccount(sms, accounts);
 
   Future<void> _setStatus(String status) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await ref
           .read(smsQueueProvider(widget.tab).notifier)
           .updateStatus(sms.id, status);
-    } catch (_) {}
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not update the message: $e')),
+      );
+    }
   }
 
   Future<void> _confirm(AccountModel? account) async {

@@ -1,0 +1,11 @@
+# Copy to android/key.properties (ignored by git) and fill in your own values.
+# Never commit the real file or the keystore.
+#
+# Create a keystore once, for example:
+#   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# storeFile is relative to android/app.
+storeFile=../upload-keystore.jks
+storePassword=<keystore password>
+keyAlias=upload
+keyPassword=<key password>

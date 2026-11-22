@@ -19,7 +19,7 @@ void main() {
       expect(map['id'], 'split-1');
       expect(map['transaction_id'], 'tx-100');
       expect(map['category_id'], 'cat-food');
-      expect(map['amount'], 250.50);
+      expect(map['amount'], 25050); // stored as paise
       expect(map['note'], 'Lunch share');
 
       final fromMap = TransactionSplitModel.fromMap(map);
@@ -35,7 +35,7 @@ void main() {
         'id': 'split-2',
         'transaction_id': 'tx-101',
         'category_id': 'cat-travel',
-        'amount': 150,
+        'amount': 15000, // paise
         'note': null,
       };
 

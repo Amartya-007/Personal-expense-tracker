@@ -75,8 +75,12 @@ class MainActivity: FlutterFragmentActivity() {
                     Log.d("SMS_CHANNEL", "acknowledgePendingSms acknowledged ${ids.size} IDs")
                     result.success(null)
                 }
+                "clearPendingSms" -> {
+                    clearPendingSms()
+                    result.success(null)
+                }
                 "getInboxSms" -> {
-                    val limit = call.argument<Int>("limit") ?: 100
+                    val limit = (call.argument<Int>("limit") ?: 100).coerceIn(1, 1000)
                     val smsList = readInboxSms(limit)
                     result.success(smsList)
                 }
@@ -139,7 +143,14 @@ class MainActivity: FlutterFragmentActivity() {
         return receivePerm == PackageManager.PERMISSION_GRANTED && readPerm == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun readPendingSmsList(): List<Map<String, Any>> {
+    private fun clearPendingSms() {
+        synchronized(IncomingSmsReceiver.LOCK) {
+            getSharedPreferences(IncomingSmsReceiver.STORAGE_NAME, Context.MODE_PRIVATE)
+                .edit().remove(IncomingSmsReceiver.PENDING_KEY).apply()
+        }
+    }
+
+    private fun readPendingSmsList(): List<Map<String, Any>> = synchronized(IncomingSmsReceiver.LOCK) {
         val list = mutableListOf<Map<String, Any>>()
         try {
             val prefs = getSharedPreferences(IncomingSmsReceiver.STORAGE_NAME, Context.MODE_PRIVATE)
@@ -163,34 +174,36 @@ class MainActivity: FlutterFragmentActivity() {
         } catch (e: Exception) {
             Log.e("SMS_CHANNEL", "Error reading pending SMS list", e)
         }
-        return list
+        list
     }
 
     private fun acknowledgePendingSmsList(idsToAcknowledge: List<String>) {
         if (idsToAcknowledge.isEmpty()) return
-        try {
-            val ackSet = idsToAcknowledge.toSet()
-            val prefs = getSharedPreferences(IncomingSmsReceiver.STORAGE_NAME, Context.MODE_PRIVATE)
-            val jsonStr = prefs.getString(IncomingSmsReceiver.PENDING_KEY, "[]") ?: "[]"
-            val array = JSONArray(jsonStr)
-            val newArray = JSONArray()
+        synchronized(IncomingSmsReceiver.LOCK) {
+            try {
+                val ackSet = idsToAcknowledge.toSet()
+                val prefs = getSharedPreferences(IncomingSmsReceiver.STORAGE_NAME, Context.MODE_PRIVATE)
+                val jsonStr = prefs.getString(IncomingSmsReceiver.PENDING_KEY, "[]") ?: "[]"
+                val array = JSONArray(jsonStr)
+                val newArray = JSONArray()
 
-            val len = array.length()
-            var i = 0
-            while (i < len) {
-                val obj = array.optJSONObject(i)
-                if (obj != null) {
-                    val id = obj.optString("id", "")
-                    if (!ackSet.contains(id)) {
-                        newArray.put(obj)
+                val len = array.length()
+                var i = 0
+                while (i < len) {
+                    val obj = array.optJSONObject(i)
+                    if (obj != null) {
+                        val id = obj.optString("id", "")
+                        if (!ackSet.contains(id)) {
+                            newArray.put(obj)
+                        }
                     }
+                    i++
                 }
-                i++
-            }
 
-            prefs.edit().putString(IncomingSmsReceiver.PENDING_KEY, newArray.toString()).apply()
-        } catch (e: Exception) {
-            Log.e("SMS_CHANNEL", "Error acknowledging pending SMS list", e)
+                prefs.edit().putString(IncomingSmsReceiver.PENDING_KEY, newArray.toString()).apply()
+            } catch (e: Exception) {
+                Log.e("SMS_CHANNEL", "Error acknowledging pending SMS list", e)
+            }
         }
     }
 
@@ -203,7 +216,7 @@ class MainActivity: FlutterFragmentActivity() {
                 arrayOf("_id", "address", "body", "date"),
                 null,
                 null,
-                "date DESC LIMIT $limit"
+                "date DESC LIMIT $limit" // limit is a clamped Int
             )
             cursor?.use { c ->
                 val idIdx = c.getColumnIndex("_id")

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
 import '../models/budget_model.dart';
 
 class BudgetRepository {
@@ -80,13 +81,12 @@ class BudgetRepository {
       items.add((map: map, window: window));
     }
 
-    final spentAmounts = await Future.wait([
+    final spentAmounts = await _spentForWindows(db, [
       for (final item in items)
-        _calculateCategorySpent(
-          db,
-          item.map['category_id'] as String,
-          item.window.start.millisecondsSinceEpoch,
-          item.window.end.millisecondsSinceEpoch,
+        (
+          categoryId: item.map['category_id'] as String,
+          start: item.window.start.millisecondsSinceEpoch,
+          end: item.window.end.millisecondsSinceEpoch,
         ),
     ]);
 
@@ -105,33 +105,43 @@ class BudgetRepository {
     return budgets;
   }
 
-  Future<double> _calculateCategorySpent(
+  /// Spend per (category, window) for every budget in ONE statement: the
+  /// expense lines (split lines included) are built once and each budget adds
+  /// a scalar sum over them. Money columns are paise; the result is rupees,
+  /// parallel to [requests].
+  Future<List<double>> _spentForWindows(
     DatabaseExecutor db,
-    String categoryId,
-    int startMs,
-    int endMs,
+    List<({String categoryId, int start, int end})> requests,
   ) async {
+    final sums = [
+      for (var i = 0; i < requests.length; i++)
+        '(SELECT SUM(amt) FROM lines WHERE category_id = ? AND date >= ? AND date <= ?) AS s$i',
+    ];
     final res = await db.rawQuery(
       '''
-      SELECT SUM(amt) as total FROM (
-        SELECT amount as amt FROM transactions
-        WHERE category_id = ?
-          AND id NOT IN (SELECT transaction_id FROM transaction_splits)
-          AND date >= ? AND date <= ?
-          AND type = 'expense' AND deleted_at IS NULL
+      WITH lines AS (
+        SELECT t.category_id AS category_id, t.date AS date, t.amount AS amt
+        FROM transactions t
+        WHERE t.type = 'expense' AND t.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM transaction_splits x WHERE x.transaction_id = t.id)
         UNION ALL
-        SELECT s.amount as amt FROM transaction_splits s
+        SELECT s.category_id, t.date, s.amount
+        FROM transaction_splits s
         INNER JOIN transactions t ON s.transaction_id = t.id
-        WHERE s.category_id = ?
-          AND t.date >= ? AND t.date <= ?
-          AND t.type = 'expense' AND t.deleted_at IS NULL
+        WHERE t.type = 'expense' AND t.deleted_at IS NULL
       )
+      SELECT ${sums.join(', ')}
     ''',
-      [categoryId, startMs, endMs, categoryId, startMs, endMs],
+      [
+        for (final r in requests) ...[r.categoryId, r.start, r.end],
+      ],
     );
-    return (res.first['total'] as num?)?.toDouble() ?? 0.0;
+    final row = res.first;
+    return [
+      for (var i = 0; i < requests.length; i++)
+        Money.rupeesFromDb(row['s$i']) ?? 0.0,
+    ];
   }
-
   Future<void> createBudget(BudgetModel budget) async {
     final db = await _dbHelper.database;
     await db.insert('budgets', budget.toMap());

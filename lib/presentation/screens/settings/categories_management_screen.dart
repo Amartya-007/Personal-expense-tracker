@@ -9,12 +9,14 @@ import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/utils/text_sanitizer.dart';
 import '../../../data/models/category_model.dart';
+import '../../../data/repositories/category_repository.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/transaction_providers.dart';
 import '../../widgets/segmented_tabs.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/app_sheets.dart';
 import '../../widgets/list_widgets.dart';
+import 'category_reassign_sheet.dart';
 
 class CategoriesManagementScreen extends ConsumerWidget {
   const CategoriesManagementScreen({super.key});
@@ -59,31 +61,60 @@ class CategoriesManagementScreen extends ConsumerWidget {
     CategoryModel category,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await confirmDestructive(
-      context,
-      title: 'Delete ${category.name}?',
-      message: 'This category will be removed.',
-    );
-    if (!ok) return;
-
+    final repo = ref.read(categoryRepositoryProvider);
     try {
-      await ref.read(categoryRepositoryProvider).deleteCategory(category.id);
+      final usage = await repo.getUsage(category.id);
+      if (!context.mounted) return;
+
+      String? replacementId;
+      if (usage.isUsed) {
+        final all = ref.read(categoriesListProvider).value ?? const [];
+        replacementId = await showCategoryReassignSheet(
+          context,
+          category: category,
+          usage: usage,
+          candidates: [
+            for (final c in all)
+              if (c.id != category.id && c.type == category.type) c,
+          ],
+        );
+        if (replacementId == null || !context.mounted) return;
+      }
+
+      final ok = await confirmDestructive(
+        context,
+        title: 'Delete ${category.name}?',
+        message: usage.isUsed
+            ? '${usage.summary} will move to the category you picked. '
+                  'Then ${category.name} will be removed.'
+            : 'This category will be removed.',
+      );
+      if (!ok) return;
+
+      final merged = await repo.deleteCategory(
+        category.id,
+        replacementCategoryId: replacementId,
+      );
       _refreshCategories(ref);
       await ref.read(transactionListProvider.notifier).reloadAll();
-    } catch (_) {
-      // The repository refuses to delete a category that still has
-      // transactions (it would orphan them), so explain instead of failing
-      // silently.
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            '${category.name} is used by transactions. Re-categorise them first.',
+      if (merged > 0) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '$merged budget${merged == 1 ? '' : 's'} merged into the '
+              'existing budget of the chosen category.',
+            ),
           ),
-        ),
+        );
+      }
+    } on CategoryInUseException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+    } catch (_) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not delete ${category.name}.')),
       );
     }
   }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;

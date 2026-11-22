@@ -1,16 +1,18 @@
+import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
 import '../models/balance_adjustment_model.dart';
 import '../models/khata_entry_model.dart';
 import '../models/khata_person_model.dart';
 
 class KhataSummary {
   final double totalReceivable; // "You'll Get"
-  final double totalPayable;    // "You'll Give"
-  final double netBalance;      // totalReceivable - totalPayable
+  final double totalPayable; // "You'll Give"
+  final double netBalance; // totalReceivable - totalPayable
   final int activePeopleCount;
 
   const KhataSummary({
@@ -32,10 +34,7 @@ class KhataLedgerItem {
   final KhataEntryModel entry;
   final double runningBalance;
 
-  const KhataLedgerItem({
-    required this.entry,
-    required this.runningBalance,
-  });
+  const KhataLedgerItem({required this.entry, required this.runningBalance});
 }
 
 class KhataRepository {
@@ -43,7 +42,7 @@ class KhataRepository {
   final _uuid = const Uuid();
 
   KhataRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+    : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
   /// Creates a new person in the Khata system.
   Future<KhataPersonModel> createPerson({
@@ -153,20 +152,26 @@ class KhataRepository {
   /// Returns the names of groups that [personId] belongs to.
   Future<List<String>> getPersonGroupNames(String personId) async {
     final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT g.name 
       FROM group_members m
       JOIN expense_groups g ON m.group_id = g.id
       WHERE m.person_id = ? AND g.is_archived = 0
       ORDER BY g.name ASC
-    ''', [personId]);
+    ''',
+      [personId],
+    );
     return rows.map((r) => r['name'] as String).toList();
   }
 
   /// Returns historical expense splits that [personId] participated in.
-  Future<List<Map<String, dynamic>>> getPersonSplitsHistory(String personId) async {
+  Future<List<Map<String, dynamic>>> getPersonSplitsHistory(
+    String personId,
+  ) async {
     final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
+    final rows = await db.rawQuery(
+      '''
       SELECT 
         s.id AS split_id,
         s.title,
@@ -179,8 +184,18 @@ class KhataRepository {
       JOIN expense_splits s ON p.split_id = s.id
       WHERE p.person_id = ?
       ORDER BY s.date DESC
-    ''', [personId]);
-    return rows;
+    ''',
+      [personId],
+    );
+    // Amounts come back in rupees, like every model field.
+    return [
+      for (final r in rows)
+        {
+          ...r,
+          'total_amount': Money.rupeesFromDb(r['total_amount']),
+          'allocated_amount': Money.rupeesFromDb(r['allocated_amount']),
+        },
+    ];
   }
 
   /// Updates person details (name, phone, notes).
@@ -197,8 +212,12 @@ class KhataRepository {
       'khata_people',
       {
         'name': trimmedName,
-        'phone': person.phone?.trim().isEmpty == true ? null : person.phone?.trim(),
-        'notes': person.notes?.trim().isEmpty == true ? null : person.notes?.trim(),
+        'phone': person.phone?.trim().isEmpty == true
+            ? null
+            : person.phone?.trim(),
+        'notes': person.notes?.trim().isEmpty == true
+            ? null
+            : person.notes?.trim(),
         'updated_at': now.millisecondsSinceEpoch,
       },
       where: 'id = ?',
@@ -226,9 +245,23 @@ class KhataRepository {
   }
 
   /// Permanently deletes a person and cascades to all ledger entries.
+  ///
+  /// Every entry that moved an account balance is reversed first, in the same
+  /// transaction, so the account balances stay correct.
   Future<void> deletePerson(String personId) async {
     final db = await _dbHelper.database;
-    await db.delete('khata_people', where: 'id = ?', whereArgs: [personId]);
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'khata_entries',
+        columns: ['id'],
+        where: 'person_id = ? AND account_id IS NOT NULL',
+        whereArgs: [personId],
+      );
+      for (final r in rows) {
+        await deleteEntryTxn(txn, r['id'] as String);
+      }
+      await txn.delete('khata_people', where: 'id = ?', whereArgs: [personId]);
+    });
     await AppLogger.info(
       'Deleted Khata person',
       category: LogCategory.database,
@@ -257,9 +290,12 @@ class KhataRepository {
       args.addAll([term, term]);
     }
 
-    final whereClause = conditions.isNotEmpty ? 'WHERE ${conditions.join(' AND ')}' : '';
+    final whereClause = conditions.isNotEmpty
+        ? 'WHERE ${conditions.join(' AND ')}'
+        : '';
 
-    final query = '''
+    final query =
+        '''
       SELECT 
         p.*,
         COALESCE(SUM(e.amount * e.sign), 0.0) as net_balance,
@@ -322,12 +358,17 @@ class KhataRepository {
     final rows = await db.rawQuery(query, [personId]);
     final entries = rows.map((r) => KhataEntryModel.fromMap(r)).toList();
 
-    double running = 0.0;
+    var runningPaise = 0;
     final allItems = <KhataLedgerItem>[];
 
     for (final e in entries) {
-      running = ((running + e.signedEffect) * 100).round() / 100;
-      allItems.add(KhataLedgerItem(entry: e, runningBalance: running));
+      runningPaise += Money.toPaise(e.amount) * e.sign;
+      allItems.add(
+        KhataLedgerItem(
+          entry: e,
+          runningBalance: Money.fromPaise(runningPaise),
+        ),
+      );
     }
 
     if (typeFilter != null) {
@@ -337,6 +378,133 @@ class KhataRepository {
     // Return in reverse chronological order for display, but each item carries
     // its exact historical running balance.
     return allItems.reversed.toList();
+  }
+
+  /// Effect of an entry on the user's own cash account, in paise.
+  ///
+  /// lent / repaymentMade: cash goes out. borrowed / repaymentReceived: cash
+  /// comes in. settlement: sign -1 collects a receivable (cash in), sign +1
+  /// pays a payable (cash out).
+  static int _cashDeltaPaise(KhataEntryType type, int sign, int amountPaise) {
+    switch (type) {
+      case KhataEntryType.lent:
+      case KhataEntryType.repaymentMade:
+        return -amountPaise;
+      case KhataEntryType.borrowed:
+      case KhataEntryType.repaymentReceived:
+        return amountPaise;
+      case KhataEntryType.settlement:
+        return sign == -1 ? amountPaise : -amountPaise;
+    }
+  }
+
+  /// Moves an account balance by [deltaPaise] and records the adjustment.
+  /// With [mustExist] false a missing account is skipped (the account was
+  /// deleted after the entry was written).
+  Future<void> _moveAccountTxn(
+    DatabaseExecutor txn,
+    String accountId,
+    int deltaPaise,
+    String reason,
+    DateTime now, {
+    required bool mustExist,
+  }) async {
+    final rows = await txn.query(
+      'accounts',
+      columns: ['current_balance'],
+      where: 'id = ?',
+      whereArgs: [accountId],
+    );
+    if (rows.isEmpty) {
+      if (mustExist) throw StateError('Linked account not found');
+      return;
+    }
+    final prevPaise = (rows.first['current_balance'] as num).round();
+    final newPaise = prevPaise + deltaPaise;
+
+    await txn.insert(
+      'balance_adjustments',
+      BalanceAdjustmentModel(
+        id: _uuid.v4(),
+        accountId: accountId,
+        previousBalance: Money.fromPaise(prevPaise),
+        newBalance: Money.fromPaise(newPaise),
+        adjustmentAmount: Money.fromPaise(deltaPaise),
+        reason: reason,
+        createdAt: now,
+      ).toMap(),
+    );
+    await txn.update(
+      'accounts',
+      {'current_balance': newPaise, 'updated_at': now.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [accountId],
+    );
+  }
+
+  /// Writes [entry] inside [txn]: moves the linked account balance (with a
+  /// balance adjustment record), inserts the entry and touches the person.
+  /// The single writer of `khata_entries` for manual entries, settlements and
+  /// expense-split entries.
+  Future<void> addEntryTxn(DatabaseExecutor txn, KhataEntryModel entry) async {
+    final accountId = entry.accountId;
+    if (accountId != null && accountId.isNotEmpty) {
+      final person = await txn.query(
+        'khata_people',
+        columns: ['name'],
+        where: 'id = ?',
+        whereArgs: [entry.personId],
+      );
+      final name = person.isNotEmpty ? person.first['name'] as String : 'Khata';
+      await _moveAccountTxn(
+        txn,
+        accountId,
+        _cashDeltaPaise(entry.type, entry.sign, Money.toPaise(entry.amount)),
+        'Khata: ${entry.type.label} ($name)',
+        entry.updatedAt,
+        mustExist: true,
+      );
+    }
+    await txn.insert('khata_entries', entry.toMap());
+    await txn.update(
+      'khata_people',
+      {'updated_at': entry.updatedAt.millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [entry.personId],
+    );
+  }
+
+  /// Deletes an entry inside [txn] and reverses its account balance effect.
+  Future<void> deleteEntryTxn(DatabaseExecutor txn, String entryId) async {
+    final rows = await txn.query(
+      'khata_entries',
+      where: 'id = ?',
+      whereArgs: [entryId],
+    );
+    if (rows.isEmpty) return;
+    final entry = KhataEntryModel.fromMap(rows.first);
+
+    final accountId = entry.accountId;
+    if (accountId != null) {
+      await _moveAccountTxn(
+        txn,
+        accountId,
+        -_cashDeltaPaise(entry.type, entry.sign, Money.toPaise(entry.amount)),
+        'Reversal: Deleted Khata entry (${entry.type.label})',
+        DateTime.now(),
+        mustExist: false,
+      );
+    }
+    await txn.delete('khata_entries', where: 'id = ?', whereArgs: [entryId]);
+  }
+
+  /// A person's net balance in paise (positive: they owe the user).
+  Future<int> netBalancePaiseTxn(DatabaseExecutor txn, String personId) async {
+    final rows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(amount * sign), 0) FROM khata_entries WHERE person_id = ?',
+      [personId],
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
   }
 
   /// Records a new Khata entry atomically.
@@ -355,25 +523,20 @@ class KhataRepository {
       throw ArgumentError('Amount must be greater than zero');
     }
 
-    // Determine sign on the person's net balance:
-    // +1: user is owed more / owes less
-    // -1: user is owed less / owes more
+    // Sign on the person's net balance:
+    // +1: user is owed more / owes less. -1: user is owed less / owes more.
     final int sign;
     if (signOverride != null) {
       sign = signOverride;
     } else {
       switch (type) {
         case KhataEntryType.lent:
+        case KhataEntryType.repaymentMade:
           sign = 1;
           break;
         case KhataEntryType.repaymentReceived:
-          sign = -1;
-          break;
         case KhataEntryType.borrowed:
           sign = -1;
-          break;
-        case KhataEntryType.repaymentMade:
-          sign = 1;
           break;
         case KhataEntryType.settlement:
           throw ArgumentError('Use settlePerson() for settlement entries');
@@ -382,10 +545,8 @@ class KhataRepository {
 
     final db = await _dbHelper.database;
     final now = DateTime.now();
-    final entryId = _uuid.v4();
-
     final entry = KhataEntryModel(
-      id: entryId,
+      id: _uuid.v4(),
       personId: personId,
       type: type,
       amount: amount,
@@ -399,76 +560,7 @@ class KhataRepository {
       updatedAt: now,
     );
 
-    await db.transaction((txn) async {
-      // 1. If linked to an account, adjust balance atomically
-      if (accountId != null && accountId.isNotEmpty) {
-        final accMap = await txn.query('accounts', where: 'id = ?', whereArgs: [accountId]);
-        if (accMap.isEmpty) {
-          throw StateError('Linked account not found');
-        }
-
-        final prevBalance = (accMap.first['current_balance'] as num).toDouble();
-        
-        // Signed impact on user's cash account:
-        // lent: cash decreases (-amount)
-        // repaymentReceived: cash increases (+amount)
-        // borrowed: cash increases (+amount)
-        // repaymentMade: cash decreases (-amount)
-        // settlement: if sign == -1 (collected receivable), cash increases (+amount)
-        //             if sign == 1 (paid payable), cash decreases (-amount)
-        final double accountDelta;
-        switch (type) {
-          case KhataEntryType.lent:
-          case KhataEntryType.repaymentMade:
-            accountDelta = -amount;
-            break;
-          case KhataEntryType.borrowed:
-          case KhataEntryType.repaymentReceived:
-            accountDelta = amount;
-            break;
-          case KhataEntryType.settlement:
-            accountDelta = sign == -1 ? amount : -amount;
-            break;
-        }
-
-        final newBalance = ((prevBalance + accountDelta) * 100).round() / 100;
-
-        final personRow = await txn.query('khata_people', where: 'id = ?', whereArgs: [personId]);
-        final personName = personRow.isNotEmpty ? personRow.first['name'] as String : 'Khata';
-
-        final adj = BalanceAdjustmentModel(
-          id: _uuid.v4(),
-          accountId: accountId,
-          previousBalance: prevBalance,
-          newBalance: newBalance,
-          adjustmentAmount: accountDelta,
-          reason: 'Khata: ${type.label} ($personName)',
-          createdAt: now,
-        );
-
-        await txn.insert('balance_adjustments', adj.toMap());
-        await txn.update(
-          'accounts',
-          {
-            'current_balance': newBalance,
-            'updated_at': now.millisecondsSinceEpoch,
-          },
-          where: 'id = ?',
-          whereArgs: [accountId],
-        );
-      }
-
-      // 2. Insert Khata entry
-      await txn.insert('khata_entries', entry.toMap());
-
-      // 3. Update person timestamp
-      await txn.update(
-        'khata_people',
-        {'updated_at': now.millisecondsSinceEpoch},
-        where: 'id = ?',
-        whereArgs: [personId],
-      );
-    });
+    await db.transaction((txn) => addEntryTxn(txn, entry));
 
     await AppLogger.info(
       'Added Khata entry',
@@ -479,7 +571,9 @@ class KhataRepository {
     return entry;
   }
 
-  /// Settles a person's balance (full or partial).
+  /// Settles a person's balance (full or partial). The amount cannot exceed
+  /// what is outstanding. The balance check and the write share one
+  /// transaction.
   Future<KhataEntryModel> settlePerson(
     String personId, {
     required double amount,
@@ -487,94 +581,56 @@ class KhataRepository {
     String? accountId,
     String? notes,
   }) async {
-    final person = await getPersonById(personId);
-    if (person == null) {
-      throw StateError('Person not found');
-    }
+    final db = await _dbHelper.database;
+    final now = DateTime.now();
+    final entry = await db.transaction((txn) async {
+      final exists = await txn.query(
+        'khata_people',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [personId],
+      );
+      if (exists.isEmpty) throw StateError('Person not found');
 
-    if (person.isSettled) {
-      throw StateError('Person balance is already settled');
-    }
+      final net = await netBalancePaiseTxn(txn, personId);
+      if (net == 0) throw StateError('Person balance is already settled');
+      if (amount <= 0) {
+        throw ArgumentError('Settlement amount must be positive');
+      }
+      if (Money.toPaise(amount) > net.abs()) {
+        throw ArgumentError('Settlement is more than the outstanding balance');
+      }
 
-    if (amount <= 0) {
-      throw ArgumentError('Settlement amount must be positive');
-    }
+      // Settlement moves the balance towards zero: a receivable (net > 0)
+      // needs sign -1, a payable sign +1.
+      final settlement = KhataEntryModel(
+        id: _uuid.v4(),
+        personId: personId,
+        type: KhataEntryType.settlement,
+        amount: amount,
+        sign: net > 0 ? -1 : 1,
+        date: date ?? now,
+        notes: notes ?? 'Settlement',
+        accountId: accountId,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await addEntryTxn(txn, settlement);
+      return settlement;
+    });
 
-    // If person owed user (isReceivable, balance > 0):
-    // Settlement brings balance towards zero -> sign must be -1.
-    // If user owed person (isPayable, balance < 0):
-    // Settlement brings balance towards zero -> sign must be +1.
-    final int sign = person.isReceivable ? -1 : 1;
-
-    return addEntry(
-      personId: personId,
-      type: KhataEntryType.settlement,
-      amount: amount,
-      date: date ?? DateTime.now(),
-      signOverride: sign,
-      accountId: accountId,
-      notes: notes ?? 'Settlement',
+    await AppLogger.info(
+      'Settled Khata balance',
+      category: LogCategory.transactions,
+      details: 'amount: $amount, person: $personId',
     );
+    return entry;
   }
 
   /// Deletes a Khata entry and reverses any associated account balance adjustment atomically.
   Future<void> deleteEntry(String entryId) async {
     final db = await _dbHelper.database;
-    await db.transaction((txn) async {
-      final entryRows = await txn.query('khata_entries', where: 'id = ?', whereArgs: [entryId]);
-      if (entryRows.isEmpty) return;
-
-      final entry = KhataEntryModel.fromMap(entryRows.first);
-
-      if (entry.accountId != null) {
-        final accMap = await txn.query('accounts', where: 'id = ?', whereArgs: [entry.accountId]);
-        if (accMap.isNotEmpty) {
-          final prevBalance = (accMap.first['current_balance'] as num).toDouble();
-
-          // Determine original delta so we can invert it
-          final double originalDelta;
-          switch (entry.type) {
-            case KhataEntryType.lent:
-            case KhataEntryType.repaymentMade:
-              originalDelta = -entry.amount;
-              break;
-            case KhataEntryType.borrowed:
-            case KhataEntryType.repaymentReceived:
-              originalDelta = entry.amount;
-              break;
-            case KhataEntryType.settlement:
-              originalDelta = entry.sign == -1 ? entry.amount : -entry.amount;
-              break;
-          }
-
-          final reverseDelta = -originalDelta;
-          final newBalance = ((prevBalance + reverseDelta) * 100).round() / 100;
-
-          final adj = BalanceAdjustmentModel(
-            id: _uuid.v4(),
-            accountId: entry.accountId!,
-            previousBalance: prevBalance,
-            newBalance: newBalance,
-            adjustmentAmount: reverseDelta,
-            reason: 'Reversal: Deleted Khata entry (${entry.type.label})',
-            createdAt: DateTime.now(),
-          );
-
-          await txn.insert('balance_adjustments', adj.toMap());
-          await txn.update(
-            'accounts',
-            {
-              'current_balance': newBalance,
-              'updated_at': DateTime.now().millisecondsSinceEpoch,
-            },
-            where: 'id = ?',
-            whereArgs: [entry.accountId],
-          );
-        }
-      }
-
-      await txn.delete('khata_entries', where: 'id = ?', whereArgs: [entryId]);
-    });
+    await db.transaction((txn) => deleteEntryTxn(txn, entryId));
 
     await AppLogger.info(
       'Deleted Khata entry',
@@ -583,31 +639,48 @@ class KhataRepository {
     );
   }
 
-  /// Calculates total receivables, payables, and net balance.
+  /// Entries written for expense splits before they were linked to their
+  /// split (`split_id` is null, notes start with "Split: "). They are only
+  /// listed, never changed or deleted.
+  Future<List<KhataEntryModel>> findUnlinkedSplitEntries() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'khata_entries',
+      where: "split_id IS NULL AND notes LIKE 'Split: %'",
+      orderBy: 'date DESC',
+    );
+    return rows.map(KhataEntryModel.fromMap).toList();
+  }
+
+  /// Calculates total receivables, payables, and net balance in one query.
   Future<KhataSummary> getSummary() async {
-    final people = await getPeople(includeArchived: false);
-    if (people.isEmpty) return KhataSummary.empty;
+    final db = await _dbHelper.database;
+    // A balance of at least one paisa counts, the same threshold as
+    // KhataPersonModel.isReceivable / isPayable.
+    final rows = await db.rawQuery('''
+      SELECT
+        COALESCE(SUM(CASE WHEN nb > 0 THEN nb END), 0) AS receivable,
+        COALESCE(SUM(CASE WHEN nb < 0 THEN -nb END), 0) AS payable,
+        COUNT(*) AS people
+      FROM (
+        SELECT COALESCE(SUM(e.amount * e.sign), 0) AS nb
+        FROM khata_people p
+        LEFT JOIN khata_entries e ON e.person_id = p.id
+        WHERE p.is_archived = 0
+        GROUP BY p.id
+      )
+    ''');
+    final r = rows.first;
+    final people = (r['people'] as num).toInt();
+    if (people == 0) return KhataSummary.empty;
 
-    double receivable = 0.0;
-    double payable = 0.0;
-
-    for (final p in people) {
-      if (p.isReceivable) {
-        receivable += p.netBalance;
-      } else if (p.isPayable) {
-        payable += p.netBalance.abs();
-      }
-    }
-
-    receivable = (receivable * 100).round() / 100;
-    payable = (payable * 100).round() / 100;
-    final net = ((receivable - payable) * 100).round() / 100;
-
+    final receivable = (r['receivable'] as num).round();
+    final payable = (r['payable'] as num).round();
     return KhataSummary(
-      totalReceivable: receivable,
-      totalPayable: payable,
-      netBalance: net,
-      activePeopleCount: people.length,
+      totalReceivable: Money.fromPaise(receivable),
+      totalPayable: Money.fromPaise(payable),
+      netBalance: Money.fromPaise(receivable - payable),
+      activePeopleCount: people,
     );
   }
 }

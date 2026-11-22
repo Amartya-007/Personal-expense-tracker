@@ -205,10 +205,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
       } else if (newMode == SplitMode.custom) {
         final split = SplitCalculator.calculateEqualSplit(
           totalAmount: _totalAmount,
-          participants: active.map((p) => ParticipantCalculationInput(
-            key: p.key,
-            name: p.name,
-          )).toList(),
+          participants: active
+              .map((p) => ParticipantCalculationInput(key: p.key, name: p.name))
+              .toList(),
         );
         for (final s in split.shares) {
           final found = _participants.firstWhere((p) => p.key == s.key);
@@ -221,13 +220,15 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
   Future<void> _addPeople() async {
     final existingPeople = _participants
         .where((p) => p.personId != null)
-        .map((p) => KhataPersonModel(
-              id: p.personId!,
-              name: p.name,
-              phone: p.phone,
-              createdAt: DateTime.now(),
-              updatedAt: DateTime.now(),
-            ))
+        .map(
+          (p) => KhataPersonModel(
+            id: p.personId!,
+            name: p.name,
+            phone: p.phone,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+        )
         .toList();
 
     final selected = await PersonSelectorSheet.show(
@@ -305,7 +306,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
       AppHaptics.warning();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(calcResult.errorMessage ?? 'Please fix split allocation amounts'),
+          content: Text(
+            calcResult.errorMessage ?? 'Please fix split allocation amounts',
+          ),
         ),
       );
       return;
@@ -320,7 +323,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
           : _titleController.text.trim();
 
       final isUserPayer = _payerKey == 'user';
-      final payerParticipant = _participants.firstWhere((p) => p.key == _payerKey);
+      final payerParticipant = _participants.firstWhere(
+        (p) => p.key == _payerKey,
+      );
 
       final splitModel = ExpenseSplitModel(
         id: '',
@@ -332,7 +337,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
         splitMode: _splitMode,
         date: _selectedDate,
         transactionId: widget.initialTransactionId,
-        notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+        notes: _notesController.text.trim().isEmpty
+            ? null
+            : _notesController.text.trim(),
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -388,13 +395,17 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
         : _participants.firstWhere((p) => p.key == _payerKey).name;
 
     final buffer = StringBuffer();
-    buffer.writeln('📋 Expense Split: ${_titleController.text.trim().isEmpty ? 'Shared Expense' : _titleController.text.trim()}');
+    buffer.writeln(
+      '📋 Expense Split: ${_titleController.text.trim().isEmpty ? 'Shared Expense' : _titleController.text.trim()}',
+    );
     buffer.writeln('Total: ${CurrencyFormatter.format(_totalAmount)}');
     buffer.writeln('Paid by: $payerName');
     buffer.writeln('Date: ${DateFormat('dd MMM yyyy').format(_selectedDate)}');
     buffer.writeln('\nAllocations:');
     for (final s in calc.shares) {
-      buffer.writeln('• ${s.name}: ${CurrencyFormatter.format(s.allocatedAmount)}');
+      buffer.writeln(
+        '• ${s.name}: ${CurrencyFormatter.format(s.allocatedAmount)}',
+      );
     }
 
     Clipboard.setData(ClipboardData(text: buffer.toString()));
@@ -423,7 +434,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
           IconButton(
             icon: const Icon(Icons.share_outlined),
             tooltip: 'Copy shareable summary',
-            onPressed: calcResult.isValid ? () => _shareSummary(calcResult) : null,
+            onPressed: calcResult.isValid
+                ? () => _shareSummary(calcResult)
+                : null,
           ),
         ],
       ),
@@ -447,7 +460,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                   const SizedBox(height: 6),
                   TextFormField(
                     controller: _amountController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     style: AppText.amount(p.primary, size: 28),
                     decoration: appFieldDecoration(p, hint: '0.00').copyWith(
                       prefixText: '₹ ',
@@ -465,12 +480,13 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                     controller: _titleController,
                     textCapitalization: TextCapitalization.sentences,
                     style: AppText.body(p.ink),
-                    decoration: appFieldDecoration(
-                      p,
-                      hint: 'Description (e.g. Dinner, Grocery, Airbnb)',
-                    ).copyWith(
-                      prefixIcon: const Icon(Icons.receipt_long_outlined),
-                    ),
+                    decoration:
+                        appFieldDecoration(
+                          p,
+                          hint: 'Description (e.g. Dinner, Grocery, Airbnb)',
+                        ).copyWith(
+                          prefixIcon: const Icon(Icons.receipt_long_outlined),
+                        ),
                   ),
                 ],
               ),
@@ -501,33 +517,41 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                               underline: const SizedBox.shrink(),
                               hint: Align(
                                 alignment: Alignment.centerRight,
-                                child: Text('No Group (Ad-hoc)',
-                                    style: AppText.caption(p.muted),
-                                    overflow: TextOverflow.ellipsis),
+                                child: Text(
+                                  'No Group (Ad-hoc)',
+                                  style: AppText.caption(p.muted),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                               items: [
                                 DropdownMenuItem<String?>(
                                   value: null,
                                   alignment: AlignmentDirectional.centerEnd,
-                                  child: Text('No Group (Ad-hoc)',
-                                      style: AppText.body(p.ink),
-                                      overflow: TextOverflow.ellipsis),
+                                  child: Text(
+                                    'No Group (Ad-hoc)',
+                                    style: AppText.body(p.ink),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                                ...groups.map((g) => DropdownMenuItem<String?>(
-                                      value: g.id,
-                                      alignment: AlignmentDirectional.centerEnd,
-                                      child: Text(
-                                        '${g.icon ?? '👥'} ${g.name}',
-                                        style: AppText.body(p.ink),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    )),
+                                ...groups.map(
+                                  (g) => DropdownMenuItem<String?>(
+                                    value: g.id,
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: Text(
+                                      '${g.icon ?? '👥'} ${g.name}',
+                                      style: AppText.body(p.ink),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
                               ],
                               onChanged: (id) {
                                 if (id == null) {
                                   _onGroupSelected(null);
                                 } else {
-                                  final g = groups.firstWhere((x) => x.id == id);
+                                  final g = groups.firstWhere(
+                                    (x) => x.id == id,
+                                  );
                                   _onGroupSelected(g);
                                 }
                               },
@@ -589,7 +613,8 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                     ),
                     value: _payerOwesShare,
                     activeColor: p.primary,
-                    onChanged: (val) => setState(() => _payerOwesShare = val ?? true),
+                    onChanged: (val) =>
+                        setState(() => _payerOwesShare = val ?? true),
                   ),
 
                   // Optional Sync with Khata peer ledger
@@ -630,14 +655,16 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              ...accounts.map((a) => DropdownMenuItem<String?>(
-                                    value: a.id,
-                                    child: Text(
-                                      a.name,
-                                      style: AppText.body(p.ink),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  )),
+                              ...accounts.map(
+                                (a) => DropdownMenuItem<String?>(
+                                  value: a.id,
+                                  child: Text(
+                                    a.name,
+                                    style: AppText.body(p.ink),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
                             ],
                             onChanged: (val) =>
                                 setState(() => _selectedAccountId = val),
@@ -755,14 +782,18 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                   Row(
                     children: [
                       Text(
-                        calcResult.remainingAmount >= 0 ? 'Remaining:' : 'Exceeded by:',
+                        calcResult.remainingAmount >= 0
+                            ? 'Remaining:'
+                            : 'Exceeded by:',
                         style: AppText.caption(
                           calcResult.isExact ? p.muted : p.expense,
                         ),
                       ),
                       const Spacer(),
                       Text(
-                        CurrencyFormatter.format(calcResult.remainingAmount.abs()),
+                        CurrencyFormatter.format(
+                          calcResult.remainingAmount.abs(),
+                        ),
                         style: AppText.caption(
                           calcResult.isExact ? p.primary : p.expense,
                         ).copyWith(fontWeight: FontWeight.bold),
@@ -849,7 +880,9 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: p.primary.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
@@ -882,18 +915,22 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
               width: 76,
               child: TextFormField(
                 controller: entry.inputController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 textAlign: TextAlign.end,
                 style: AppText.bodyStrong(p.ink),
                 decoration: InputDecoration(
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
                   isDense: true,
                   suffixText: _splitMode == SplitMode.percentage
                       ? '%'
                       : _splitMode == SplitMode.shares
-                          ? 'sh'
-                          : '',
+                      ? 'sh'
+                      : '',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                     borderSide: BorderSide(color: p.border),

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +31,7 @@ import '../../widgets/field_decoration.dart';
 import '../../widgets/multi_select_field.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/receipt_image.dart';
 import '../../widgets/segmented_tabs.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/transaction_providers.dart';
@@ -432,9 +431,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
 
     final accounts = ref.read(accountListProvider).value ?? [];
-    if (accounts.isEmpty && _selectedPaymentMethod != 'Cash') {
+    // Every transaction, cash included, belongs to an account.
+    if (accounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please create a bank account first.')),
+        const SnackBar(content: Text('Add an account first.')),
       );
       return;
     }
@@ -1436,11 +1436,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                                   children: [
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(16),
-                                      child: Image.file(
-                                        File(rcpt.thumbnailPath),
+                                      child: ReceiptImage(
+                                        storedPath: rcpt.thumbnailPath,
                                         width: 68,
                                         height: 68,
-                                        fit: BoxFit.cover,
+                                        decodeWidth: 68,
                                       ),
                                     ),
                                     Positioned(

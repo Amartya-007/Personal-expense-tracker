@@ -1,3 +1,4 @@
+import '../../core/utils/money.dart';
 import 'split_participant_model.dart';
 
 enum SplitMode {
@@ -143,7 +144,7 @@ class ExpenseSplitModel {
     return {
       'id': id,
       'title': title,
-      'total_amount': totalAmount,
+      'total_amount': Money.toPaise(totalAmount),
       'payer_type': payerType,
       'payer_person_id': payerPersonId,
       'group_id': groupId,
@@ -166,7 +167,7 @@ class ExpenseSplitModel {
     return ExpenseSplitModel(
       id: map['id'] as String,
       title: map['title'] as String,
-      totalAmount: (map['total_amount'] as num).toDouble(),
+      totalAmount: Money.fromPaise((map['total_amount'] as num).round()),
       payerType: (map['payer_type'] as String?) ?? 'user',
       payerPersonId: map['payer_person_id'] as String?,
       payerName: payerName ?? map['payer_name'] as String?,

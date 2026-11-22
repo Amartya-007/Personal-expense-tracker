@@ -8,6 +8,7 @@ import 'receipt_providers.dart';
 import 'recurring_providers.dart';
 import 'sms_review_providers.dart';
 import 'tag_providers.dart';
+import 'tiffin_providers.dart';
 import 'transaction_providers.dart';
 
 /// Reloads everything that is read from the database. Call it after an
@@ -17,6 +18,8 @@ Future<void> refreshAllAppData(WidgetRef ref) async {
   ref.invalidate(recentTransactionsProvider);
   ref.invalidate(recentlyDeletedTransactionsProvider);
   ref.invalidate(homeInsightsProvider);
+  ref.invalidate(budgetHistoryProvider);
+  ref.invalidate(suggestedBudgetLimitProvider);
   ref.invalidate(analyticsSummaryProvider);
   ref.invalidate(homeMonthSummaryProvider);
   ref.invalidate(spendingTrendProvider);
@@ -25,6 +28,8 @@ Future<void> refreshAllAppData(WidgetRef ref) async {
   ref.invalidate(incomeCategoriesProvider);
   ref.invalidate(tagsListProvider);
   ref.invalidate(receiptGalleryProvider);
+  ref.invalidate(tiffinProvider);
+  ref.invalidate(tiffinHistoryProvider);
   // The SMS review queue is stored in the same database. Invalidating the
   // whole family only drops the in-memory copies; they reload on next use.
   ref.invalidate(smsQueueProvider);

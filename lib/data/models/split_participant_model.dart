@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class SplitParticipantModel {
   final String id;
   final String splitId;
@@ -71,7 +73,7 @@ class SplitParticipantModel {
       'person_name': personName,
       'person_phone': personPhone,
       'share_value': shareValue,
-      'allocated_amount': allocatedAmount,
+      'allocated_amount': Money.toPaise(allocatedAmount),
       'is_settled': isSettled ? 1 : 0,
       'notes': notes,
       'created_at': createdAt.millisecondsSinceEpoch,
@@ -89,7 +91,7 @@ class SplitParticipantModel {
       personName: map['person_name'] as String,
       personPhone: map['person_phone'] as String?,
       shareValue: (map['share_value'] as num).toDouble(),
-      allocatedAmount: (map['allocated_amount'] as num).toDouble(),
+      allocatedAmount: Money.fromPaise((map['allocated_amount'] as num).round()),
       isSettled: (map['is_settled'] as int?) == 1,
       notes: map['notes'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),

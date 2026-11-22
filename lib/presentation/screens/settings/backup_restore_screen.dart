@@ -3,9 +3,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_text.dart';
+import '../../../core/utils/currency_formatter.dart';
+import '../../../data/models/transaction_model.dart';
 import '../../../services/backup/backup_service.dart';
 import '../../../services/export/export_service.dart';
 import '../../../services/import/import_service.dart';
@@ -126,7 +129,7 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
         _toast('Backup restored successfully.');
       } else {
         _toast(
-          'Restore failed. The file may be damaged or not a MyKhata backup.',
+          _backupService.lastRestoreError ?? 'Restore failed. The file may be damaged or not a MyKhata backup.',
         );
       }
     }, 'Restore failed');
@@ -170,20 +173,18 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
 
-    final confirmed = await AppBottomSheet.show<bool>(
+    final toImport = await AppBottomSheet.show<List<TransactionModel>>(
       context,
       title: 'Import preview',
       builder: (_) => _ImportPreview(preview: preview),
     );
-    if (confirmed != true) return;
+    if (toImport == null || toImport.isEmpty) return;
 
     await _run(() async {
-      final ok = await _importService.executeCsvImport(
-        preview.validTransactions,
-      );
+      final ok = await _importService.executeCsvImport(toImport);
       if (ok) {
         await refreshAllAppData(ref);
-        _toast('Imported ${preview.validTransactions.length} transactions.');
+        _toast('Imported ${toImport.length} transactions.');
       } else {
         _toast('Import failed and nothing was changed.');
       }
@@ -304,15 +305,26 @@ class _BackupRestoreScreenState extends ConsumerState<BackupRestoreScreen> {
   }
 }
 
-class _ImportPreview extends StatelessWidget {
+/// Pops with the transactions to import, or null on cancel. Rows that look
+/// like an earlier row of the file are shown and skipped unless ticked.
+class _ImportPreview extends StatefulWidget {
   final CsvPreviewResult preview;
 
   const _ImportPreview({required this.preview});
 
   @override
+  State<_ImportPreview> createState() => _ImportPreviewState();
+}
+
+class _ImportPreviewState extends State<_ImportPreview> {
+  final Set<int> _included = {};
+
+  @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final ready = preview.validTransactions.length;
+    final preview = widget.preview;
+    final ambiguous = preview.ambiguousTransactions;
+    final ready = preview.validTransactions.length + _included.length;
 
     Widget stat(String label, int value, Color color) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -329,7 +341,28 @@ class _ImportPreview extends StatelessWidget {
       children: [
         stat('Ready to import', ready, p.income),
         stat('Duplicates skipped', preview.duplicateCount, p.muted),
+        stat('Look like an earlier row', ambiguous.length, p.muted),
         stat('Rows rejected', preview.rejectedCount, p.expense),
+        if (ambiguous.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            'These match an earlier row in the file but some details differ. Tick the ones that are separate transactions.',
+            style: AppText.caption(p.muted),
+          ),
+          for (var i = 0; i < ambiguous.length; i++)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _included.contains(i),
+              onChanged: (v) => setState(
+                () => v == true ? _included.add(i) : _included.remove(i),
+              ),
+              title: Text(ambiguous[i].description, style: AppText.body(p.ink)),
+              subtitle: Text(
+                '${DateFormat('d MMM yyyy').format(ambiguous[i].date)} · ${CurrencyFormatter.format(ambiguous[i].amount)}',
+                style: AppText.caption(p.muted),
+              ),
+            ),
+        ],
         if (preview.errors.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text('First problems', style: AppText.section(p.muted)),
@@ -345,14 +378,19 @@ class _ImportPreview extends StatelessWidget {
         ],
         const SizedBox(height: 18),
         ElevatedButton(
-          onPressed: ready == 0 ? null : () => Navigator.pop(context, true),
+          onPressed: ready == 0
+              ? null
+              : () => Navigator.pop(context, [
+                  ...preview.validTransactions,
+                  for (final i in _included) ambiguous[i],
+                ]),
           child: Text(
             ready == 0 ? 'Nothing to import' : 'Import $ready transactions',
           ),
         ),
         const SizedBox(height: 8),
         TextButton(
-          onPressed: () => Navigator.pop(context, false),
+          onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
       ],

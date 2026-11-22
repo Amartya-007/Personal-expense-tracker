@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +6,7 @@ import '../../../core/theme/app_palette.dart';
 import '../../providers/receipt_providers.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/fade_slide_in.dart';
+import '../../widgets/receipt_image.dart';
 import '../../widgets/receipt_viewer.dart';
 
 class ReceiptGalleryScreen extends ConsumerWidget {
@@ -62,14 +61,10 @@ class ReceiptGalleryScreen extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         color: p.surface2,
-                        child: Image.file(
-                          File(r.thumbnailPath),
-                          fit: BoxFit.cover,
-                          // A missing/corrupt thumbnail used to throw.
-                          errorBuilder: (_, __, ___) => Icon(
-                            Icons.broken_image_outlined,
-                            color: p.muted,
-                          ),
+                        // A missing/corrupt thumbnail shows an icon, not an error.
+                        child: ReceiptImage(
+                          storedPath: r.thumbnailPath,
+                          decodeWidth: 160,
                         ),
                       ),
                     ),

@@ -6,9 +6,14 @@ import 'app_palette.dart';
 import 'app_radius.dart';
 
 class AppTheme {
-  static ThemeData get lightTheme => _build(AppPalette.light, Brightness.light);
+  // Built once on first use (after main() configures GoogleFonts), not on
+  // every access.
+  static final ThemeData lightTheme = _build(
+    AppPalette.light,
+    Brightness.light,
+  );
 
-  static ThemeData get darkTheme => _build(AppPalette.dark, Brightness.dark);
+  static final ThemeData darkTheme = _build(AppPalette.dark, Brightness.dark);
 
   /// Single builder for both brightnesses. The light/dark themes used to be
   /// two ~100-line copies that had to be kept in sync by hand.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
 import '../../core/utils/amount_input.dart';
 import '../../core/utils/date_filters.dart';
+import '../../data/models/budget_model.dart';
 import '../../data/models/transaction_model.dart';
 import '../../data/repositories/transaction_repository.dart';
 import '../../services/notifications/budget_alert_service.dart';
@@ -293,32 +295,54 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
   int _requestId = 0;
   bool _fetchingMore = false;
 
-  Future<void> fetchInitial() async {
+  static const int _pageSize = 30;
+
+  /// One page for the current filter. With the default sort, [after] is the
+  /// last row already shown: the next page then starts after it (keyset), so
+  /// rows added or removed in between cannot repeat or skip a row.
+  Future<List<TransactionModel>> _page({
+    required int limit,
+    TransactionModel? after,
+  }) {
+    final f = state.filter;
+    final dateRange = f.effectiveDateRange;
+    final keyset = after != null && f.sortBy == TransactionSortOption.dateDesc;
+    return _repository.getTransactionsPaged(
+      limit: limit,
+      offset: after == null || keyset ? 0 : state.transactions.length,
+      cursorDate: keyset ? after.date : null,
+      cursorId: keyset ? after.id : null,
+      type: f.type,
+      categoryIds: f.categoryIds,
+      tagIds: f.tagIds,
+      accountIds: f.accountIds,
+      paymentMethods: f.paymentMethods,
+      startDate: dateRange?.start,
+      endDate: dateRange?.end,
+      minAmount: f.minAmount,
+      maxAmount: f.maxAmount,
+      hasReceipt: f.hasReceipt,
+      isRecurring: f.isRecurring,
+      hasNote: f.hasNote,
+      hasLocation: f.hasLocation,
+      searchQuery: f.searchQuery,
+      sortBy: f.sortBy.name,
+    );
+  }
+
+  /// Loads the first page. With [keepDepth] (used after a write) it reloads
+  /// at least as many rows as are already shown, so the list keeps its length.
+  Future<void> fetchInitial({bool keepDepth = false}) async {
     final requestId = ++_requestId;
     state = state.copyWith(isLoading: true);
     try {
       final dateRange = state.filter.effectiveDateRange;
+      final limit = keepDepth
+          ? math.max(_pageSize, state.transactions.length)
+          : _pageSize;
 
       final results = await Future.wait([
-        _repository.getTransactionsPaged(
-          limit: 30,
-          offset: 0,
-          type: state.filter.type,
-          categoryIds: state.filter.categoryIds,
-          tagIds: state.filter.tagIds,
-          accountIds: state.filter.accountIds,
-          paymentMethods: state.filter.paymentMethods,
-          startDate: dateRange?.start,
-          endDate: dateRange?.end,
-          minAmount: state.filter.minAmount,
-          maxAmount: state.filter.maxAmount,
-          hasReceipt: state.filter.hasReceipt,
-          isRecurring: state.filter.isRecurring,
-          hasNote: state.filter.hasNote,
-          hasLocation: state.filter.hasLocation,
-          searchQuery: state.filter.searchQuery,
-          sortBy: state.filter.sortBy.name,
-        ),
+        _page(limit: limit),
         _repository.getFilteredSummary(
           type: state.filter.type,
           categoryIds: state.filter.categoryIds,
@@ -348,7 +372,7 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
         totalExpense: summary.totalExpense,
         totalIncome: summary.totalIncome,
         isLoading: false,
-        hasMore: txs.length >= 30,
+        hasMore: txs.length >= limit,
       );
     } catch (e, st) {
       await AppLogger.error(
@@ -364,36 +388,22 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
   }
 
   Future<void> fetchMore() async {
-    if (state.isLoading || _fetchingMore || !state.hasMore) return;
+    if (state.isLoading ||
+        _fetchingMore ||
+        !state.hasMore ||
+        state.transactions.isEmpty) {
+      return;
+    }
     _fetchingMore = true;
     final requestId = _requestId;
 
     try {
-      final dateRange = state.filter.effectiveDateRange;
-      final newTxs = await _repository.getTransactionsPaged(
-        limit: 30,
-        offset: state.transactions.length,
-        type: state.filter.type,
-        categoryIds: state.filter.categoryIds,
-        tagIds: state.filter.tagIds,
-        accountIds: state.filter.accountIds,
-        paymentMethods: state.filter.paymentMethods,
-        startDate: dateRange?.start,
-        endDate: dateRange?.end,
-        minAmount: state.filter.minAmount,
-        maxAmount: state.filter.maxAmount,
-        hasReceipt: state.filter.hasReceipt,
-        isRecurring: state.filter.isRecurring,
-        hasNote: state.filter.hasNote,
-        hasLocation: state.filter.hasLocation,
-        searchQuery: state.filter.searchQuery,
-        sortBy: state.filter.sortBy.name,
-      );
+      final newTxs = await _page(limit: _pageSize, after: state.transactions.last);
 
       if (requestId != _requestId || !mounted) return;
       state = state.copyWith(
         transactions: [...state.transactions, ...newTxs],
-        hasMore: newTxs.length >= 30,
+        hasMore: newTxs.length >= _pageSize,
       );
     } catch (e, st) {
       await AppLogger.error(
@@ -453,23 +463,40 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
     fetchInitial();
   }
 
-  void _refreshDependents() {
+  /// Refreshes what depends on transactions. [id] limits the detail refresh to
+  /// the changed transaction; tags and receipts are reloaded only when
+  /// [tagsOrReceiptsChanged]. Returns the budgets, already reloaded, so the
+  /// budget alert check does not query them again.
+  Future<List<BudgetModel>> _refreshDependents({
+    String? id,
+    bool tagsOrReceiptsChanged = false,
+  }) async {
     _ref.read(accountListProvider.notifier).loadAccounts();
-    _ref.read(budgetListProvider.notifier).loadBudgets();
     _ref.invalidate(recentTransactionsProvider);
     _ref.invalidate(recentlyDeletedTransactionsProvider);
-    _ref.invalidate(transactionDetailProvider);
+    if (id == null) {
+      _ref.invalidate(transactionDetailProvider);
+    } else {
+      _ref.invalidate(transactionDetailProvider(id));
+    }
     _ref.invalidate(homeInsightsProvider);
     _ref.invalidate(analyticsSummaryProvider);
     _ref.invalidate(homeMonthSummaryProvider);
     _ref.invalidate(spendingTrendProvider);
-    _ref.invalidate(tagsListProvider);
-    _ref.invalidate(receiptGalleryProvider);
+    _ref.invalidate(budgetHistoryProvider);
+    _ref.invalidate(suggestedBudgetLimitProvider);
+    if (tagsOrReceiptsChanged) {
+      _ref.invalidate(tagsListProvider);
+      _ref.invalidate(receiptGalleryProvider);
+    }
+    final budgets = _ref.read(budgetListProvider.notifier);
+    await budgets.loadBudgets();
+    return _ref.read(budgetListProvider).valueOrNull ?? const [];
   }
 
   Future<void> reloadAll() async {
-    await fetchInitial();
-    _refreshDependents();
+    await fetchInitial(keepDepth: true);
+    await _refreshDependents(tagsOrReceiptsChanged: true);
   }
 
   /// Defense-in-depth guard so an invalid/over-cap amount can never be saved
@@ -505,9 +532,9 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
       _assertValidAmount(tx.amount);
       await _repository.createTransaction(tx);
     });
-    if (tx.isExpense) unawaited(BudgetAlertService.evaluate());
-    await fetchInitial();
-    _refreshDependents();
+    await fetchInitial(keepDepth: true);
+    final budgets = await _refreshDependents(tagsOrReceiptsChanged: true);
+    if (tx.isExpense) unawaited(BudgetAlertService.evaluate(budgets: budgets));
   }
 
   Future<void> updateTransaction(TransactionModel tx) async {
@@ -515,9 +542,12 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
       _assertValidAmount(tx.amount);
       await _repository.updateTransaction(tx);
     });
-    if (tx.isExpense) unawaited(BudgetAlertService.evaluate());
-    await fetchInitial();
-    _refreshDependents();
+    await fetchInitial(keepDepth: true);
+    final budgets = await _refreshDependents(
+      id: tx.id,
+      tagsOrReceiptsChanged: true,
+    );
+    if (tx.isExpense) unawaited(BudgetAlertService.evaluate(budgets: budgets));
   }
 
   Future<void> softDeleteTransaction(String id) async {
@@ -527,17 +557,17 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
     try {
       await _logFailure('delete', () => _repository.softDeleteTransaction(id));
     } catch (_) {
-      await fetchInitial();
+      await fetchInitial(keepDepth: true);
       rethrow;
     }
-    await fetchInitial();
-    _refreshDependents();
+    await fetchInitial(keepDepth: true);
+    await _refreshDependents(id: id);
   }
 
   Future<void> restoreTransaction(String id) async {
     await _logFailure('restore', () => _repository.restoreTransaction(id));
-    await fetchInitial();
-    _refreshDependents();
+    await fetchInitial(keepDepth: true);
+    await _refreshDependents(id: id);
   }
 
   Future<void> permanentlyDeleteTransaction(String id) async {

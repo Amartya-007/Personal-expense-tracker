@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class TransactionSplitModel {
   final String id;
   final String transactionId;
@@ -20,7 +22,7 @@ class TransactionSplitModel {
       'id': id,
       'transaction_id': transactionId,
       'category_id': categoryId,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'note': note,
     };
   }
@@ -31,7 +33,7 @@ class TransactionSplitModel {
       transactionId: map['transaction_id'] as String,
       categoryId: map['category_id'] as String,
       categoryName: map['category_name'] as String?,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       note: map['note'] as String?,
     );
   }

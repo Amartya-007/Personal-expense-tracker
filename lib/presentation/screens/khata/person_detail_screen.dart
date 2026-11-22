@@ -59,9 +59,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              success ? 'Entry deleted' : 'Failed to delete entry',
-            ),
+            content: Text(success ? 'Entry deleted' : 'Failed to delete entry'),
           ),
         );
       }
@@ -175,11 +173,16 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                     value: 'delete',
                     child: Row(
                       children: [
-                        Icon(Icons.delete_outline_rounded,
-                            size: 20, color: p.expense),
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: p.expense,
+                        ),
                         const SizedBox(width: 8),
-                        Text('Delete Person',
-                            style: TextStyle(color: p.expense)),
+                        Text(
+                          'Delete Person',
+                          style: TextStyle(color: p.expense),
+                        ),
                       ],
                     ),
                   ),
@@ -225,50 +228,64 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                person.name,
-                                style: AppText.title(p.ink).copyWith(fontSize: 20),
-                              ),
-                              if (person.phone != null) ...[
-                                const SizedBox(height: 2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  person.phone!,
-                                  style: AppText.caption(p.muted),
+                                  person.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.title(p.ink)
+                                      .copyWith(fontSize: 20),
                                 ),
-                              ],
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: p.surface2,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: p.border),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          person.isFromContact ? Icons.contacts_outlined : Icons.edit_note_rounded,
-                                          size: 12,
-                                          color: p.muted,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          person.isFromContact ? 'Device Contact' : 'Manual Entry',
-                                          style: AppText.caption(p.muted).copyWith(fontSize: 11),
-                                        ),
-                                      ],
-                                    ),
+                                if (person.phone != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    person.phone!,
+                                    style: AppText.caption(p.muted),
                                   ),
                                 ],
-                              ),
-                            ],
+                                const SizedBox(height: 4),
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: p.surface2,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: p.border),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            person.isFromContact
+                                                ? Icons.contacts_outlined
+                                                : Icons.edit_note_rounded,
+                                            size: 12,
+                                            color: p.muted,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            person.isFromContact
+                                                ? 'Device Contact'
+                                                : 'Manual Entry',
+                                            style: AppText.caption(p.muted)
+                                                .copyWith(fontSize: 11),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -280,27 +297,32 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                             ),
                             child: Text(
                               person.balanceStatusLabel,
-                              style: AppText.caption(statusColor).copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: AppText.caption(statusColor)
+                                  .copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 16),
-                      Text(
-                        isSettled
-                            ? 'All Settled'
-                            : CurrencyFormatter.format(person.absoluteBalance),
-                        style: AppText.display(statusColor).copyWith(fontSize: 32),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          isSettled
+                              ? 'All Settled'
+                              : CurrencyFormatter.format(
+                                  person.absoluteBalance,
+                                ),
+                          style: AppText.display(statusColor)
+                              .copyWith(fontSize: 32),
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         isReceivable
                             ? '${person.name} owes you'
                             : isPayable
-                                ? 'You owe ${person.name}'
-                                : 'No outstanding dues',
+                            ? 'You owe ${person.name}'
+                            : 'No outstanding dues',
                         style: AppText.caption(p.muted),
                       ),
                       if (person.notes != null) ...[
@@ -361,7 +383,8 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                         icon: Icons.done_all_rounded,
                         color: Colors.blueAccent,
                         disabled: isSettled,
-                        onTap: () => SettleUpSheet.show(context, person: person),
+                        onTap: () =>
+                            SettleUpSheet.show(context, person: person),
                       ),
                     ),
                   ],
@@ -370,92 +393,120 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
               const SizedBox(height: AppSpacing.md),
 
               // Groups this person belongs to
-              ref.watch(khataPersonGroupsProvider(widget.personId)).when(
-                data: (groups) {
-                  if (groups.isEmpty) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: AppCard(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+              ref
+                  .watch(khataPersonGroupsProvider(widget.personId))
+                  .when(
+                    data: (groups) {
+                      if (groups.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: AppCard(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.groups_outlined, size: 16, color: p.primary),
-                              const SizedBox(width: 6),
-                              Text('Groups', style: AppText.caption(p.muted).copyWith(fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: groups
-                                .map((g) => Chip(
-                                      visualDensity: VisualDensity.compact,
-                                      label: Text(g, style: AppText.caption(p.ink)),
-                                      backgroundColor: p.surface2,
-                                    ))
-                                .toList(),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-                loading: () => const SizedBox.shrink(),
-                error: (_, __) => const SizedBox.shrink(),
-              ),
-
-              // Historical Splits Participation
-              ref.watch(khataPersonSplitsProvider(widget.personId)).when(
-                data: (splits) {
-                  if (splits.isEmpty) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: AppCard(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.call_split_rounded, size: 16, color: p.primary),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Expense Splits (${splits.length})',
-                                style: AppText.caption(p.muted).copyWith(fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          for (final s in splits)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
+                              Row(
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      s['title'] as String? ?? 'Split',
-                                      style: AppText.body(p.ink),
-                                    ),
+                                  Icon(
+                                    Icons.groups_outlined,
+                                    size: 16,
+                                    color: p.primary,
                                   ),
+                                  const SizedBox(width: 6),
                                   Text(
-                                    CurrencyFormatter.format((s['allocated_amount'] as num?)?.toDouble() ?? 0.0),
-                                    style: AppText.bodyStrong(p.primary),
+                                    'Groups',
+                                    style: AppText.caption(p.muted)
+                                        .copyWith(fontWeight: FontWeight.bold),
                                   ),
                                 ],
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-                loading: () => const SizedBox.shrink(),
-                error: (_, __) => const SizedBox.shrink(),
-              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: groups
+                                    .map(
+                                      (g) => Chip(
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(
+                                          g,
+                                          style: AppText.caption(p.ink),
+                                        ),
+                                        backgroundColor: p.surface2,
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, __) => const SizedBox.shrink(),
+                  ),
+
+              // Historical Splits Participation
+              ref
+                  .watch(khataPersonSplitsProvider(widget.personId))
+                  .when(
+                    data: (splits) {
+                      if (splits.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: AppCard(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.call_split_rounded,
+                                    size: 16,
+                                    color: p.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Expense Splits (${splits.length})',
+                                    style: AppText.caption(p.muted)
+                                        .copyWith(fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              for (final s in splits)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          s['title'] as String? ?? 'Split',
+                                          style: AppText.body(p.ink),
+                                        ),
+                                      ),
+                                      Text(
+                                        CurrencyFormatter.format(
+                                          (s['allocated_amount'] as num?)
+                                                  ?.toDouble() ??
+                                              0.0,
+                                        ),
+                                        style: AppText.bodyStrong(p.primary),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, __) => const SizedBox.shrink(),
+                  ),
 
               const SizedBox(height: AppSpacing.sm),
 
@@ -493,12 +544,13 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                   return Column(
                     children: items.map((item) {
                       final e = item.entry;
-                      final typeColor = e.type == KhataEntryType.lent ||
+                      final typeColor =
+                          e.type == KhataEntryType.lent ||
                               e.type == KhataEntryType.repaymentMade
                           ? p.primary
                           : (e.type == KhataEntryType.settlement
-                              ? Colors.blueAccent
-                              : p.expense);
+                                ? Colors.blueAccent
+                                : p.expense);
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -517,10 +569,11 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                                   e.type == KhataEntryType.lent
                                       ? Icons.north_east_rounded
                                       : (e.type == KhataEntryType.borrowed
-                                          ? Icons.south_west_rounded
-                                          : (e.type == KhataEntryType.settlement
-                                              ? Icons.done_all_rounded
-                                              : Icons.sync_alt_rounded)),
+                                            ? Icons.south_west_rounded
+                                            : (e.type ==
+                                                      KhataEntryType.settlement
+                                                  ? Icons.done_all_rounded
+                                                  : Icons.sync_alt_rounded)),
                                   color: typeColor,
                                   size: 20,
                                 ),
@@ -532,9 +585,9 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                                   children: [
                                     Text(
                                       e.type.label,
-                                      style: AppText.body(p.ink).copyWith(
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                      style: AppText.body(
+                                        p.ink,
+                                      ).copyWith(fontWeight: FontWeight.w600),
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
@@ -546,8 +599,9 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                                       const SizedBox(height: 2),
                                       Text(
                                         e.notes!,
-                                        style: AppText.caption(p.ink)
-                                            .copyWith(fontStyle: FontStyle.italic),
+                                        style: AppText.caption(
+                                          p.ink,
+                                        ).copyWith(fontStyle: FontStyle.italic),
                                       ),
                                     ],
                                   ],
@@ -614,9 +668,8 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
       label: Text(label),
       selected: isSelected,
       selectedColor: p.primary.withValues(alpha: 0.15),
-      labelStyle: AppText.caption(isSelected ? p.primary : p.muted).copyWith(
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
+      labelStyle: AppText.caption(isSelected ? p.primary : p.muted)
+          .copyWith(fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500),
       onSelected: (_) => setState(() => _typeFilter = type),
     );
   }
@@ -650,7 +703,9 @@ class _ActionSquareBtn extends StatelessWidget {
           color: disabled ? p.surface2 : effectiveColor.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: disabled ? Colors.transparent : effectiveColor.withValues(alpha: 0.25),
+            color: disabled
+                ? Colors.transparent
+                : effectiveColor.withValues(alpha: 0.25),
           ),
         ),
         child: Column(
@@ -659,10 +714,8 @@ class _ActionSquareBtn extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               label,
-              style: AppText.caption(effectiveColor).copyWith(
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-              ),
+              style: AppText.caption(effectiveColor)
+                  .copyWith(fontWeight: FontWeight.w700, fontSize: 12),
             ),
           ],
         ),

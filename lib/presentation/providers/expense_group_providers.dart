@@ -1,46 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/expense_group_model.dart';
-import '../../data/models/khata_person_model.dart';
 import '../../data/repositories/expense_group_repository.dart';
 
 final expenseGroupRepositoryProvider = Provider<ExpenseGroupRepository>((ref) {
   return ExpenseGroupRepository();
 });
 
-final expenseGroupFilterArchivedProvider = StateProvider<bool>((ref) => false);
-
-final expenseGroupListProvider =
-    FutureProvider<List<ExpenseGroupModel>>((ref) async {
+final expenseGroupListProvider = FutureProvider<List<ExpenseGroupModel>>((
+  ref,
+) async {
   final repo = ref.watch(expenseGroupRepositoryProvider);
-  final includeArchived = ref.watch(expenseGroupFilterArchivedProvider);
-  return repo.getGroups(includeArchived: includeArchived);
+  return repo.getGroups(includeArchived: false);
 });
 
 final expenseGroupDetailProvider =
     FutureProvider.family<ExpenseGroupModel?, String>((ref, groupId) async {
-  final repo = ref.watch(expenseGroupRepositoryProvider);
-  return repo.getGroupById(groupId);
-});
-
-final expenseGroupMembersProvider =
-    FutureProvider.family<List<KhataPersonModel>, String>((ref, groupId) async {
-  final repo = ref.watch(expenseGroupRepositoryProvider);
-  return repo.getGroupMembers(groupId);
-});
+      final repo = ref.watch(expenseGroupRepositoryProvider);
+      return repo.getGroupById(groupId);
+    });
 
 class ExpenseGroupController extends StateNotifier<AsyncValue<void>> {
   final Ref _ref;
   final ExpenseGroupRepository _repo;
 
   ExpenseGroupController(this._ref, this._repo)
-      : super(const AsyncValue.data(null));
+    : super(const AsyncValue.data(null));
 
   void _invalidateAll(String? groupId) {
     _ref.invalidate(expenseGroupListProvider);
     if (groupId != null) {
       _ref.invalidate(expenseGroupDetailProvider(groupId));
-      _ref.invalidate(expenseGroupMembersProvider(groupId));
     }
   }
 
@@ -164,6 +154,6 @@ class ExpenseGroupController extends StateNotifier<AsyncValue<void>> {
 
 final expenseGroupControllerProvider =
     StateNotifierProvider<ExpenseGroupController, AsyncValue<void>>((ref) {
-  final repo = ref.watch(expenseGroupRepositoryProvider);
-  return ExpenseGroupController(ref, repo);
-});
+      final repo = ref.watch(expenseGroupRepositoryProvider);
+      return ExpenseGroupController(ref, repo);
+    });

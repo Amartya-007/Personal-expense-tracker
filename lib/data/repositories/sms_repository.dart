@@ -1,8 +1,12 @@
 import 'package:sqflite/sqflite.dart';
+
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
 import '../models/sms_review_model.dart';
+import '../models/transaction_model.dart';
+import 'transaction_repository.dart';
 
 class SmsRepository {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
@@ -18,12 +22,6 @@ class SmsRepository {
     return maps.map((m) => SmsReviewModel.fromMap(m)).toList();
   }
 
-  Future<void> addToQueue(SmsReviewModel item) async {
-    final db = await _dbHelper.database;
-    await db.insert('sms_review_queue', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
-    await AppLogger.info('SMS added to review queue', category: LogCategory.sms, details: 'id ${item.id}');
-  }
-
   Future<void> updateStatus(String id, String status) async {
     final db = await _dbHelper.database;
     await db.update(
@@ -32,7 +30,29 @@ class SmsRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
-    await AppLogger.info('Updated SMS review status for $id to $status', category: LogCategory.sms);
+    await AppLogger.info(
+      'Updated SMS review status for $id to $status',
+      category: LogCategory.sms,
+    );
+  }
+
+  /// Books [tx] and marks the review item dded in one database
+  /// transaction, so a failure leaves neither half behind.
+  Future<void> confirmAsTransaction(String smsId, TransactionModel tx) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      await TransactionRepository().createTransactionTxn(txn, tx);
+      await txn.update(
+        'sms_review_queue',
+        {'status': 'added'},
+        where: 'id = ?',
+        whereArgs: [smsId],
+      );
+    });
+    await AppLogger.info(
+      'Added SMS $smsId as a transaction',
+      category: LogCategory.sms,
+    );
   }
 
   /// Lowercased with whitespace collapsed, so the same message read by the
@@ -56,7 +76,12 @@ class SmsRepository {
       await txn.insert('sms_review_queue', item.toMap());
       return true;
     });
-    if (added) await AppLogger.info('Queued SMS ${item.id} for review', category: LogCategory.sms);
+    if (added) {
+      await AppLogger.info(
+        'Queued SMS ${item.id} for review',
+        category: LogCategory.sms,
+      );
+    }
     return added;
   }
 
@@ -107,11 +132,12 @@ class SmsRepository {
 
     // 3. Same text. The background receiver and an inbox scan give the same
     //    SMS different ids, so the text is the only thing they share.
+    final amountPaise = Money.toPaise(item.amount);
     final sameAmount = await db.query(
       'sms_review_queue',
       columns: ['raw_sms'],
       where: 'amount = ?',
-      whereArgs: [item.amount],
+      whereArgs: [amountPaise],
     );
     final key = normalizeSms(item.rawSms);
     for (final row in sameAmount) {
@@ -122,10 +148,12 @@ class SmsRepository {
     //    10 minutes of a manual transaction. Transactions that came from an
     //    SMS are excluded, so two genuine payments of the same amount close
     //    together are not mistaken for one.
-    final windowStart =
-        item.date.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch;
-    final windowEnd =
-        item.date.add(const Duration(minutes: 10)).millisecondsSinceEpoch;
+    final windowStart = item.date
+        .subtract(const Duration(minutes: 10))
+        .millisecondsSinceEpoch;
+    final windowEnd = item.date
+        .add(const Duration(minutes: 10))
+        .millisecondsSinceEpoch;
     final manual = await db.rawQuery(
       '''
       SELECT COUNT(*) FROM transactions
@@ -133,7 +161,7 @@ class SmsRepository {
         AND deleted_at IS NULL
         AND (sms_message_id IS NULL OR sms_message_id = '')
       ''',
-      [item.amount, _typeFor(item.direction), windowStart, windowEnd],
+      [amountPaise, _typeFor(item.direction), windowStart, windowEnd],
     );
     return (Sqflite.firstIntValue(manual) ?? 0) > 0;
   }
@@ -164,31 +192,5 @@ class SmsRepository {
       }
       return extras.length;
     });
-  }
-
-  Future<bool> isPossibleDuplicate(String? refId, String? smsMessageId, double amount, DateTime date) async {
-    final db = await _dbHelper.database;
-
-    if (refId != null && refId.isNotEmpty) {
-      final res = await db.query('transactions', where: 'external_reference = ? AND deleted_at IS NULL', whereArgs: [refId]);
-      if (res.isNotEmpty) return true;
-    }
-
-    if (smsMessageId != null && smsMessageId.isNotEmpty) {
-      final res = await db.query('transactions', where: 'sms_message_id = ? AND deleted_at IS NULL', whereArgs: [smsMessageId]);
-      if (res.isNotEmpty) return true;
-    }
-
-    // Check same amount within 10 minute window
-    final windowStart = date.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch;
-    final windowEnd = date.add(const Duration(minutes: 10)).millisecondsSinceEpoch;
-
-    final res = await db.rawQuery('''
-      SELECT COUNT(*) FROM transactions
-      WHERE amount = ? AND date >= ? AND date <= ? AND deleted_at IS NULL
-    ''', [amount, windowStart, windowEnd]);
-
-    final count = Sqflite.firstIntValue(res) ?? 0;
-    return count > 0;
   }
 }

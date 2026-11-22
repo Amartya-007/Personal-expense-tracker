@@ -46,20 +46,22 @@ class PersonSelectorSheet extends ConsumerStatefulWidget {
 
         return Padding(
           padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-          child: Container(
-            height: sheetHeight,
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
+          child: Material(
+            color: p.surface,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(28),
             ),
-            child: SafeArea(
-              top: false,
-              child: PersonSelectorSheet(
-                initialSelected: initialSelected,
-                multiSelect: multiSelect,
-                title: title,
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              width: double.infinity,
+              height: sheetHeight,
+              child: SafeArea(
+                top: false,
+                child: PersonSelectorSheet(
+                  initialSelected: initialSelected,
+                  multiSelect: multiSelect,
+                  title: title,
+                ),
               ),
             ),
           ),
@@ -107,8 +109,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
       if (contact.id.isNotEmpty && p.contactId == contact.id) return true;
       if (contact.primaryPhone != null &&
           p.phone != null &&
-          _normalizePhone(p.phone!) ==
-              _normalizePhone(contact.primaryPhone!)) {
+          _normalizePhone(p.phone!) == _normalizePhone(contact.primaryPhone!)) {
         return true;
       }
       return p.name.trim().toLowerCase() ==
@@ -219,9 +220,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
           padding: const EdgeInsets.fromLTRB(20, 10, 10, 4),
           child: Row(
             children: [
-              Expanded(
-                child: Text(widget.title, style: AppText.title(p.ink)),
-              ),
+              Expanded(child: Text(widget.title, style: AppText.title(p.ink))),
               IconButton(
                 icon: const Icon(Icons.close_rounded),
                 color: p.muted,
@@ -246,12 +245,13 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                     setState(() {});
                   },
                   style: AppText.body(p.ink),
-                  decoration: appFieldDecoration(
-                    p,
-                    hint: 'Search by name or phone',
-                  ).copyWith(
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  ),
+                  decoration:
+                      appFieldDecoration(
+                        p,
+                        hint: 'Search by name or phone',
+                      ).copyWith(
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -336,11 +336,15 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                             ),
                           ),
                         ),
-                        title:
-                            Text(person.name, style: AppText.bodyStrong(p.ink)),
+                        title: Text(
+                          person.name,
+                          style: AppText.bodyStrong(p.ink),
+                        ),
                         subtitle: person.phone != null
-                            ? Text(person.phone!,
-                                style: AppText.caption(p.muted))
+                            ? Text(
+                                person.phone!,
+                                style: AppText.caption(p.muted),
+                              )
                             : null,
                         trailing: widget.multiSelect
                             ? Checkbox(
@@ -349,17 +353,21 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                                 onChanged: (_) => _toggleSelection(person),
                               )
                             : (isSelected
-                                ? Icon(Icons.check_circle_rounded,
-                                    color: p.primary, size: 22)
-                                : const Icon(Icons.chevron_right_rounded,
-                                    size: 20)),
+                                  ? Icon(
+                                      Icons.check_circle_rounded,
+                                      color: p.primary,
+                                      size: 22,
+                                    )
+                                  : const Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 20,
+                                    )),
                         onTap: () => _toggleSelection(person),
                       );
                     },
                   );
                 },
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) =>
                     Center(child: Text('Error loading people: $e')),
               ),
@@ -369,8 +377,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                 data: (status) {
                   if (status == ContactPermissionState.permanentlyDenied) {
                     return _ContactPermissionBanner(
-                      message:
-                          'Contact permission was denied. You can open Android Settings to enable contacts, or enter people manually without permission.',
+                      message: 'Contact permission was denied. You can open Android Settings to enable contacts, or enter people manually without permission.',
                       buttonLabel: 'Open Android Settings',
                       onAction: () async {
                         await ref
@@ -385,8 +392,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
 
                   if (!status.isGranted) {
                     return _ContactPermissionBanner(
-                      message:
-                          'Enable contact access to quickly pick friends for expense splitting. Permission is optional; manual entry always works.',
+                      message: 'Enable contact access to quickly pick friends for expense splitting. Permission is optional; manual entry always works.',
                       buttonLabel: 'Allow Contact Access',
                       onAction: () async {
                         await ref
@@ -428,8 +434,9 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
 
                           return ListTile(
                             selected: isSelected,
-                            selectedTileColor:
-                                p.primary.withValues(alpha: 0.08),
+                            selectedTileColor: p.primary.withValues(
+                              alpha: 0.08,
+                            ),
                             leading: CircleAvatar(
                               backgroundColor: isSelected
                                   ? p.primary
@@ -465,22 +472,22 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                                     ),
                                   )
                                 : (widget.multiSelect
-                                    ? Checkbox(
-                                        value: isSelected,
-                                        activeColor: p.primary,
-                                        onChanged: (_) =>
-                                            _handlePickDeviceContact(contact),
-                                      )
-                                    : (isSelected
-                                        ? Icon(
-                                            Icons.check_circle_rounded,
-                                            color: p.primary,
-                                            size: 22,
-                                          )
-                                        : const Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: 20,
-                                          ))),
+                                      ? Checkbox(
+                                          value: isSelected,
+                                          activeColor: p.primary,
+                                          onChanged: (_) =>
+                                              _handlePickDeviceContact(contact),
+                                        )
+                                      : (isSelected
+                                            ? Icon(
+                                                Icons.check_circle_rounded,
+                                                color: p.primary,
+                                                size: 22,
+                                              )
+                                            : const Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 20,
+                                              ))),
                             onTap: isProcessing
                                 ? null
                                 : () => _handlePickDeviceContact(contact),
@@ -493,8 +500,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                     error: (e, _) => Center(child: Text('Error: $e')),
                   );
                 },
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (e, _) => Center(child: Text('Error: $e')),
               ),
             ],
@@ -504,6 +510,7 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
         // Bottom confirmation bar for multi-select
         if (widget.multiSelect)
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             decoration: BoxDecoration(
               color: p.surface,
@@ -515,13 +522,19 @@ class _PersonSelectorSheetState extends ConsumerState<PersonSelectorSheet>
                   child: Text(
                     '${_selectedIds.length} ${_selectedIds.length == 1 ? 'person' : 'people'} selected',
                     style: AppText.bodyStrong(p.ink),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                PrimaryButton(
-                  label: 'Confirm',
-                  onPressed: () {
-                    Navigator.of(context).pop(_selectedMap.values.toList());
-                  },
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 120,
+                  child: PrimaryButton(
+                    label: 'Confirm',
+                    onPressed: () {
+                      Navigator.of(context).pop(_selectedMap.values.toList());
+                    },
+                  ),
                 ),
               ],
             ),
@@ -561,10 +574,7 @@ class _ContactPermissionBanner extends StatelessWidget {
                 style: AppText.body(p.ink),
               ),
               const SizedBox(height: 14),
-              PrimaryButton(
-                label: buttonLabel,
-                onPressed: onAction,
-              ),
+              PrimaryButton(label: buttonLabel, onPressed: onAction),
             ],
           ),
         ),

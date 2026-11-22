@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -84,8 +85,14 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                     backgroundColor: p.primary.withValues(alpha: 0.15),
                     child: Icon(Icons.contacts_outlined, color: p.primary),
                   ),
-                  title: Text('From Device Contacts', style: AppText.bodyStrong(p.ink)),
-                  subtitle: Text('Pick someone from your address book', style: AppText.caption(p.muted)),
+                  title: Text(
+                    'From Device Contacts',
+                    style: AppText.bodyStrong(p.ink),
+                  ),
+                  subtitle: Text(
+                    'Pick someone from your address book',
+                    style: AppText.caption(p.muted),
+                  ),
                   onTap: () async {
                     Navigator.pop(ctx);
                     final selected = await PersonSelectorSheet.show(
@@ -107,7 +114,10 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                     child: Icon(Icons.edit_note_rounded, color: p.ink),
                   ),
                   title: Text('Add Manually', style: AppText.bodyStrong(p.ink)),
-                  subtitle: Text('Enter name and phone without contact access', style: AppText.caption(p.muted)),
+                  subtitle: Text(
+                    'Enter name and phone without contact access',
+                    style: AppText.caption(p.muted),
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     AddPersonSheet.show(context);
@@ -141,10 +151,15 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
           IconButton(
             icon: const Icon(Icons.call_split_rounded),
             tooltip: 'Split Expense',
-            onPressed: () => AppRoutes.push(context, const ExpenseSplitScreen()),
+            onPressed: () =>
+                AppRoutes.push(context, const ExpenseSplitScreen()),
           ),
           IconButton(
-            icon: Icon(isGroupsTab ? Icons.group_add_outlined : Icons.person_add_outlined),
+            icon: Icon(
+              isGroupsTab
+                  ? Icons.group_add_outlined
+                  : Icons.person_add_outlined,
+            ),
             tooltip: isGroupsTab ? 'Create Group' : 'Add Person',
             onPressed: () {
               if (isGroupsTab) {
@@ -200,22 +215,26 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                     controller: _searchController,
                     onChanged: _onSearchChanged,
                     style: AppText.body(p.ink),
-                    decoration: appFieldDecoration(
-                      p,
-                      hint: 'Search people by name or phone...',
-                    ).copyWith(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              onPressed: () {
-                                _searchController.clear();
-                                _onSearchChanged('');
-                                setState(() {});
-                              },
-                            )
-                          : null,
-                    ),
+                    decoration:
+                        appFieldDecoration(
+                          p,
+                          hint: 'Search people by name or phone...',
+                        ).copyWith(
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear_rounded,
+                                    size: 18,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    _onSearchChanged('');
+                                    setState(() {});
+                                  },
+                                )
+                              : null,
+                        ),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -229,13 +248,33 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                       children: [
                         _filterChip(context, 'All', 'all', currentFilter),
                         const SizedBox(width: 8),
-                        _filterChip(context, "You'll Get", 'receivable', currentFilter),
+                        _filterChip(
+                          context,
+                          "You'll Get",
+                          'receivable',
+                          currentFilter,
+                        ),
                         const SizedBox(width: 8),
-                        _filterChip(context, "You'll Give", 'payable', currentFilter),
+                        _filterChip(
+                          context,
+                          "You'll Give",
+                          'payable',
+                          currentFilter,
+                        ),
                         const SizedBox(width: 8),
-                        _filterChip(context, 'Settled', 'settled', currentFilter),
+                        _filterChip(
+                          context,
+                          'Settled',
+                          'settled',
+                          currentFilter,
+                        ),
                         const SizedBox(width: 8),
-                        _filterChip(context, 'Archived', 'archived', currentFilter),
+                        _filterChip(
+                          context,
+                          'Archived',
+                          'archived',
+                          currentFilter,
+                        ),
                       ],
                     ),
                   ),
@@ -252,12 +291,14 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                         title: currentFilter == 'archived'
                             ? 'No archived people'
                             : (_searchController.text.isNotEmpty
-                                ? 'No matching people found'
-                                : 'No Khata records yet'),
+                                  ? 'No matching people found'
+                                  : 'No Khata records yet'),
                         message: _searchController.text.isNotEmpty
                             ? 'Try searching with a different name or phone number.'
                             : 'Add friends, roommates, or family members to track money lent or borrowed.',
-                        actionLabel: currentFilter != 'archived' && _searchController.text.isEmpty
+                        actionLabel:
+                            currentFilter != 'archived' &&
+                                _searchController.text.isEmpty
                             ? 'Add First Person'
                             : null,
                         onAction: _openAddPersonMenu,
@@ -305,8 +346,7 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                         compact: true,
                         emoji: '👥',
                         title: 'No groups created yet',
-                        message:
-                            'Create groups like Roommates, Goa Trip, or Office Lunch to easily split expenses repeatedly.',
+                        message: 'Create groups like Roommates, Goa Trip, or Office Lunch to easily split expenses repeatedly.',
                         actionLabel: 'Create First Group',
                         onAction: () => AppRoutes.push(
                           context,
@@ -333,7 +373,8 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) => Center(child: Text('Error loading groups: $err')),
+              error: (err, _) =>
+                  Center(child: Text('Error loading groups: $err')),
             ),
           ),
         ],
@@ -341,7 +382,9 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: p.primary,
         foregroundColor: p.onPrimary,
-        icon: Icon(isGroupsTab ? Icons.group_add_rounded : Icons.person_add_rounded),
+        icon: Icon(
+          isGroupsTab ? Icons.group_add_rounded : Icons.person_add_rounded,
+        ),
         label: Text(isGroupsTab ? 'Create Group' : 'Add Person'),
         onPressed: () {
           if (isGroupsTab) {
@@ -367,9 +410,8 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
       label: Text(label),
       selected: isSelected,
       selectedColor: p.primary.withValues(alpha: 0.15),
-      labelStyle: AppText.caption(isSelected ? p.primary : p.muted).copyWith(
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-      ),
+      labelStyle: AppText.caption(isSelected ? p.primary : p.muted)
+          .copyWith(fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500),
       onSelected: (_) {
         AppHaptics.select();
         ref.read(khataFilterProvider.notifier).state = value;
@@ -426,14 +468,18 @@ class _GroupTile extends StatelessWidget {
                       if (group.isArchived) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
                             color: p.surface2,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             'Archived',
-                            style: AppText.caption(p.muted).copyWith(fontSize: 10),
+                            style: AppText.caption(p.muted)
+                                .copyWith(fontSize: 10),
                           ),
                         ),
                       ],
@@ -457,7 +503,8 @@ class _GroupTile extends StatelessWidget {
               ),
               child: Text(
                 '${group.memberCount} members',
-                style: AppText.caption(p.primary).copyWith(fontWeight: FontWeight.bold),
+                style: AppText.caption(p.primary)
+                    .copyWith(fontWeight: FontWeight.bold),
               ),
             ),
             const SizedBox(width: 4),
@@ -509,9 +556,13 @@ class _KhataOverviewCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      CurrencyFormatter.format(summary.totalReceivable),
-                      style: AppText.title(p.primary).copyWith(fontSize: 22),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        CurrencyFormatter.format(summary.totalReceivable),
+                        style: AppText.title(p.primary).copyWith(fontSize: 22),
+                      ),
                     ),
                   ],
                 ),
@@ -543,9 +594,13 @@ class _KhataOverviewCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      CurrencyFormatter.format(summary.totalPayable),
-                      style: AppText.title(p.expense).copyWith(fontSize: 22),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        CurrencyFormatter.format(summary.totalPayable),
+                        style: AppText.title(p.expense).copyWith(fontSize: 22),
+                      ),
                     ),
                   ],
                 ),
@@ -564,13 +619,14 @@ class _KhataOverviewCard extends StatelessWidget {
               children: [
                 Text(
                   'Net Balance',
-                  style: AppText.caption(p.muted).copyWith(fontWeight: FontWeight.w600),
+                  style: AppText.caption(p.muted)
+                      .copyWith(fontWeight: FontWeight.w600),
                 ),
                 Text(
                   '${summary.netBalance >= 0 ? '+' : ''}${CurrencyFormatter.format(summary.netBalance)}',
-                  style: AppText.body(summary.netBalance >= 0 ? p.primary : p.expense).copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppText.body(
+                    summary.netBalance >= 0 ? p.primary : p.expense,
+                  ).copyWith(fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -621,10 +677,7 @@ class _PersonTile extends StatelessWidget {
 
     return Pressable(
       onTap: () {
-        AppRoutes.push(
-          context,
-          PersonDetailScreen(personId: person.id),
-        );
+        AppRoutes.push(context, PersonDetailScreen(personId: person.id));
       },
       child: AppCard(
         padding: const EdgeInsets.all(14),
@@ -658,22 +711,25 @@ class _PersonTile extends StatelessWidget {
                           person.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppText.body(p.ink).copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: AppText.body(p.ink)
+                              .copyWith(fontWeight: FontWeight.w600),
                         ),
                       ),
                       if (person.isArchived) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
                             color: p.surface2,
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
                             'Archived',
-                            style: AppText.caption(p.muted).copyWith(fontSize: 10),
+                            style: AppText.caption(p.muted)
+                                .copyWith(fontSize: 10),
                           ),
                         ),
                       ],
@@ -704,10 +760,8 @@ class _PersonTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   person.balanceStatusLabel,
-                  style: AppText.caption(statusColor).copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 11,
-                  ),
+                  style: AppText.caption(statusColor)
+                      .copyWith(fontWeight: FontWeight.w600, fontSize: 11),
                 ),
               ],
             ),

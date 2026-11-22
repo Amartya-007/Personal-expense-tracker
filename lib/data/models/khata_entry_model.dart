@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 enum KhataEntryType {
   lent,
   borrowed,
@@ -68,6 +70,10 @@ class KhataEntryModel {
   final String? accountId;
   final String? accountName;
   final bool isSettled;
+
+  /// The expense split this entry was created for (schema v8). Null for
+  /// manual entries and for split entries written before v8.
+  final String? splitId;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -83,6 +89,7 @@ class KhataEntryModel {
     this.accountId,
     this.accountName,
     this.isSettled = false,
+    this.splitId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -107,6 +114,7 @@ class KhataEntryModel {
     String? accountId,
     String? accountName,
     bool? isSettled,
+    String? splitId,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -122,6 +130,7 @@ class KhataEntryModel {
       accountId: accountId ?? this.accountId,
       accountName: accountName ?? this.accountName,
       isSettled: isSettled ?? this.isSettled,
+      splitId: splitId ?? this.splitId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -132,13 +141,14 @@ class KhataEntryModel {
       'id': id,
       'person_id': personId,
       'type': type.toDbString(),
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'sign': sign,
       'date': date.millisecondsSinceEpoch,
       'notes': notes,
       'due_date': dueDate?.millisecondsSinceEpoch,
       'account_id': accountId,
       'is_settled': isSettled ? 1 : 0,
+      'split_id': splitId,
       'created_at': createdAt.millisecondsSinceEpoch,
       'updated_at': updatedAt.millisecondsSinceEpoch,
     };
@@ -149,7 +159,7 @@ class KhataEntryModel {
       id: map['id'] as String,
       personId: map['person_id'] as String,
       type: KhataEntryType.fromString(map['type'] as String),
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       sign: (map['sign'] as num?)?.toInt() ?? 1,
       date: DateTime.fromMillisecondsSinceEpoch(map['date'] as int),
       notes: map['notes'] as String?,
@@ -159,6 +169,7 @@ class KhataEntryModel {
       accountId: map['account_id'] as String?,
       accountName: map['account_name'] as String?,
       isSettled: (map['is_settled'] as int?) == 1,
+      splitId: map['split_id'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(map['updated_at'] as int),
     );

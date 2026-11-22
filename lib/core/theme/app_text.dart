@@ -6,32 +6,38 @@ import 'package:google_fonts/google_fonts.dart';
 class AppText {
   AppText._();
 
+  // One GoogleFonts lookup per size/weight; colour, spacing and height are
+  // applied with copyWith.
+  static final Map<(double, FontWeight), TextStyle> _bases = {};
+
   static TextStyle _s(
     double size,
     FontWeight weight,
     Color? color, {
     double? letterSpacing,
     double? height,
-  }) =>
-      GoogleFonts.sora(
-        fontSize: size,
-        fontWeight: weight,
-        color: color,
-        letterSpacing: letterSpacing,
-        height: height,
-      );
+  }) => _bases
+      .putIfAbsent((
+        size,
+        weight,
+      ), () => GoogleFonts.sora(fontSize: size, fontWeight: weight))
+      .copyWith(color: color, letterSpacing: letterSpacing, height: height);
 
-  static TextStyle display(Color? c) =>
-      _s(26, FontWeight.w800, c, letterSpacing: -0.5).copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
+  static TextStyle display(Color? c) => _s(
+    26,
+    FontWeight.w800,
+    c,
+    letterSpacing: -0.5,
+  ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
   /// Money figures: tabular (equal-width) digits so amounts line up in lists
   /// and don't jitter while a total counts up.
-  static TextStyle amount(Color? c, {double size = 15}) =>
-      _s(size, FontWeight.w800, c, letterSpacing: -0.2).copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
+  static TextStyle amount(Color? c, {double size = 15}) => _s(
+    size,
+    FontWeight.w800,
+    c,
+    letterSpacing: -0.2,
+  ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
   /// Small all-caps label above a block of content.
   static TextStyle overline(Color? c) =>

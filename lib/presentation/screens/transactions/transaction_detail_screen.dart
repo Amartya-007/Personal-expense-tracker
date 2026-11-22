@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -15,6 +13,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_sheets.dart';
 import '../../widgets/fade_slide_in.dart';
 import '../../widgets/primary_button.dart';
+import '../../widgets/receipt_image.dart';
 import '../../widgets/receipt_viewer.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/undo_snackbar.dart';
@@ -317,20 +316,11 @@ class _DetailBody extends StatelessWidget {
                       tag: 'receipt-${receipt.id}',
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(16),
-                        child: Image.file(
-                          File(receipt.filePath),
+                        child: ReceiptImage(
+                          storedPath: receipt.thumbnailPath,
                           width: 76,
                           height: 76,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            width: 76,
-                            height: 76,
-                            color: p.surface2,
-                            child: Icon(
-                              Icons.broken_image_outlined,
-                              color: p.muted,
-                            ),
-                          ),
+                          decodeWidth: 76,
                         ),
                       ),
                     ),

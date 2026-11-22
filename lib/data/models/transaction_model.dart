@@ -1,3 +1,4 @@
+import '../../core/utils/money.dart';
 import 'receipt_model.dart';
 import 'tag_model.dart';
 import 'transaction_split_model.dart';
@@ -144,7 +145,7 @@ class TransactionModel {
     return {
       'id': id,
       'type': type,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'description': description,
       'category_id': categoryId,
       'payment_method': paymentMethod,
@@ -176,7 +177,7 @@ class TransactionModel {
     return TransactionModel(
       id: map['id'] as String,
       type: map['type'] as String,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       description: map['description'] as String,
       categoryId: map['category_id'] as String?,
       categoryName: map['category_name'] as String?,

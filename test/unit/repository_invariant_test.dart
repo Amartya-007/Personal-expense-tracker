@@ -233,7 +233,8 @@ void main() {
       await txs.createTransaction(_tx('t1', 'expense', 100, 'UPI', 'a'));
       final db = await DatabaseHelper.instance.database;
       // Simulate a defect: the stored balance no longer matches the ledger.
-      await db.update('accounts', {'current_balance': 99950},
+      // Balances are stored in paise.
+      await db.update('accounts', {'current_balance': 9995000},
           where: 'id = ?', whereArgs: ['a']);
 
       final before = await accounts.reconcileAccount('a');

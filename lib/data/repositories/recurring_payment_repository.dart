@@ -84,15 +84,22 @@ class RecurringPaymentRepository {
         createdAt: now,
         updatedAt: now,
       );
-      await _txRepo.createTransaction(tx);
-
       final nextDate = _calculateNextDueDate(item.nextDueDate, item.frequency);
-      await db.update(
-        'recurring_payments',
-        {'next_due_date': nextDate.millisecondsSinceEpoch},
-        where: 'id = ?',
-        whereArgs: [item.id],
-      );
+      // One commit: advance the due date only if it is still the one the user
+      // saw, then record the payment. A second tap (or a crash between the two
+      // steps) can therefore never record it twice or leave it half done.
+      final recorded = await db.transaction((txn) async {
+        final moved = await txn.update(
+          'recurring_payments',
+          {'next_due_date': nextDate.millisecondsSinceEpoch},
+          where: 'id = ? AND next_due_date = ?',
+          whereArgs: [item.id, item.nextDueDate.millisecondsSinceEpoch],
+        );
+        if (moved == 0) return false;
+        await _txRepo.createTransactionTxn(txn, tx);
+        return true;
+      });
+      if (!recorded) return;
       await AppLogger.info(
         'Recurring payment marked as paid',
         category: LogCategory.settings,

@@ -92,7 +92,10 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
     );
 
     if (selected != null && mounted) {
-      final newIds = selected.map((p) => p.id).where((id) => !existingIds.contains(id)).toList();
+      final newIds = selected
+          .map((p) => p.id)
+          .where((id) => !existingIds.contains(id))
+          .toList();
       if (newIds.isNotEmpty) {
         await ref
             .read(expenseGroupControllerProvider.notifier)
@@ -182,7 +185,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                           size: 20,
                         ),
                         SizedBox(width: 10),
-                        Text(group.isArchived ? 'Restore Group' : 'Archive Group'),
+                        Text(
+                          group.isArchived ? 'Restore Group' : 'Archive Group',
+                        ),
                       ],
                     ),
                   ),
@@ -190,11 +195,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                     value: 'delete',
                     child: Row(
                       children: [
-                        Icon(Icons.delete_outline_rounded,
-                            size: 20, color: p.expense),
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: p.expense,
+                        ),
                         const SizedBox(width: 10),
-                        Text('Delete Group',
-                            style: TextStyle(color: p.expense)),
+                        Text(
+                          'Delete Group',
+                          style: TextStyle(color: p.expense),
+                        ),
                       ],
                     ),
                   ),
@@ -207,7 +217,9 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
               // Group Hero Header
               Padding(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
                 child: AppCard(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: Row(
@@ -277,7 +289,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                             child: EmptyState(
                               emoji: '👥',
                               title: 'No members in this group',
-                              message: 'Add friends from contacts or saved people',
+                              message:
+                                  'Add friends from contacts or saved people',
                               actionLabel: 'Add Members',
                               onAction: () => _addMembers(group),
                             ),
@@ -285,7 +298,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                         : ListView.separated(
                             padding: const EdgeInsets.all(AppSpacing.md),
                             itemCount: group.members.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 8),
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
                             itemBuilder: (ctx, i) {
                               final member = group.members[i];
                               return Pressable(
@@ -295,12 +309,15 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                 ),
                                 child: AppCard(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 10),
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
                                   child: Row(
                                     children: [
                                       CircleAvatar(
-                                        backgroundColor:
-                                            p.primary.withValues(alpha: 0.15),
+                                        backgroundColor: p.primary.withValues(
+                                          alpha: 0.15,
+                                        ),
                                         child: Text(
                                           member.name.isNotEmpty
                                               ? member.name[0].toUpperCase()
@@ -314,25 +331,35 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(member.name,
-                                                style: AppText.bodyStrong(p.ink)),
+                                            Text(
+                                              member.name,
+                                              style: AppText.bodyStrong(p.ink),
+                                            ),
                                             if (member.phone != null)
-                                              Text(member.phone!,
-                                                  style: AppText.caption(p.muted)),
+                                              Text(
+                                                member.phone!,
+                                                style: AppText.caption(p.muted),
+                                              ),
                                           ],
                                         ),
                                       ),
                                       IconButton(
-                                        icon: const Icon(Icons.remove_circle_outline,
-                                            size: 20),
+                                        icon: const Icon(
+                                          Icons.remove_circle_outline,
+                                          size: 20,
+                                        ),
                                         color: p.muted,
                                         tooltip: 'Remove from group',
                                         onPressed: () async {
                                           await ref
                                               .read(
-                                                  expenseGroupControllerProvider
-                                                      .notifier)
-                                              .removeMember(group.id, member.id);
+                                                expenseGroupControllerProvider
+                                                    .notifier,
+                                              )
+                                              .removeMember(
+                                                group.id,
+                                                member.id,
+                                              );
                                         },
                                       ),
                                     ],
@@ -350,8 +377,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                             child: EmptyState(
                               emoji: '🧾',
                               title: 'No split expenses yet',
-                              message:
-                                  'Split a bill with this group to track who owes what.',
+                              message: 'Split a bill with this group to track who owes what.',
                               actionLabel: 'Split an Expense',
                               onAction: () {
                                 AppRoutes.push(
@@ -366,7 +392,8 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                         return ListView.separated(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           itemCount: splits.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
                           itemBuilder: (ctx, i) {
                             final split = splits[i];
                             return AppCard(
@@ -377,25 +404,37 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                   Row(
                                     children: [
                                       Expanded(
-                                        child: Text(split.title,
-                                            style: AppText.bodyStrong(p.ink)),
+                                        child: Text(
+                                          split.title,
+                                          style: AppText.bodyStrong(p.ink),
+                                        ),
                                       ),
                                       Text(
-                                        CurrencyFormatter.format(split.totalAmount),
-                                        style: AppText.amount(p.primary, size: 16),
+                                        CurrencyFormatter.format(
+                                          split.totalAmount,
+                                        ),
+                                        style: AppText.amount(
+                                          p.primary,
+                                          size: 16,
+                                        ),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 4),
                                   Row(
                                     children: [
-                                      Text(
-                                        'Paid by: ${split.isUserPayer ? 'You' : (split.payerName ?? 'Someone')}',
-                                        style: AppText.caption(p.muted),
+                                      Expanded(
+                                        child: Text(
+                                          'Paid by: ${split.isUserPayer ? 'You' : (split.payerName ?? 'Someone')}',
+                                          style: AppText.caption(p.muted),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
-                                      const Spacer(),
+                                      const SizedBox(width: 8),
                                       Text(
-                                        DateFormat('dd MMM yyyy').format(split.date),
+                                        DateFormat('dd MMM yyyy')
+                                            .format(split.date),
                                         style: AppText.caption(p.muted),
                                       ),
                                     ],

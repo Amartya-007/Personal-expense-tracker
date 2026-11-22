@@ -130,7 +130,18 @@ class _TransactionHistoryScreenState
     );
   }
 
+  // Grouping is redone only when the loaded list itself changes, not on every
+  // rebuild (typing in search, privacy toggle, ...).
+  List<TransactionModel>? _groupedSource;
+  List<List<TransactionModel>> _groupedDays = const [];
+
   List<List<TransactionModel>> _groupByDay(List<TransactionModel> txs) {
+    if (identical(txs, _groupedSource)) return _groupedDays;
+    _groupedSource = txs;
+    return _groupedDays = _groupDays(txs);
+  }
+
+  List<List<TransactionModel>> _groupDays(List<TransactionModel> txs) {
     final groups = <String, List<TransactionModel>>{};
     for (final tx in txs) {
       final d = tx.date;
@@ -338,51 +349,52 @@ class _TransactionHistoryScreenState
       color: p.primary,
       onRefresh: () =>
           ref.read(transactionListProvider.notifier).fetchInitial(),
-      child: ListView(
+      child: ListView.builder(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(18, 0, 18, bottom + 130),
-        children: [
-          for (var i = 0; i < groups.length; i++)
-            FadeSlideIn(
-              key: ValueKey(
-                '${groups[i].first.date.year}-${groups[i].first.date.month}-${groups[i].first.date.day}',
-              ),
-              index: i % 5,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _DayHeader(
-                    label: _dayLabel(groups[i].first.date),
-                    spent: groups[i]
-                        .where((t) => t.isExpense)
-                        .fold<double>(0.0, (sum, t) => sum + t.amount),
-                    isMasked: isMasked,
-                  ),
-                  TransactionListCard(
-                    transactions: groups[i],
-                    onTap: (tx) => AppRoutes.push(
-                      context,
-                      TransactionDetailScreen(transactionId: tx.id),
-                    ),
-                    onDelete: _delete,
-                    onQuickEdit: (tx) =>
-                        showTransactionQuickEditSheet(context, ref, tx),
-                  ),
-                ],
-              ),
-            ),
-          if (state.hasMore)
-            const Padding(
+        itemCount: groups.length + (state.hasMore ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i == groups.length) {
+            return const Padding(
               padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
+            );
+          }
+          final day = groups[i];
+          return FadeSlideIn(
+            key: ValueKey(
+              '${day.first.date.year}-${day.first.date.month}-${day.first.date.day}',
             ),
-        ],
+            index: i % 5,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _DayHeader(
+                  label: _dayLabel(day.first.date),
+                  spent: day
+                      .where((t) => t.isExpense)
+                      .fold<double>(0.0, (sum, t) => sum + t.amount),
+                  isMasked: isMasked,
+                ),
+                TransactionListCard(
+                  transactions: day,
+                  onTap: (tx) => AppRoutes.push(
+                    context,
+                    TransactionDetailScreen(transactionId: tx.id),
+                  ),
+                  onDelete: _delete,
+                  onQuickEdit: (tx) =>
+                      showTransactionQuickEditSheet(context, ref, tx),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 }
-
 /// A row of independent quick-filter toggles above the active-filter chips.
 /// Each chip reflects the current [filter] and applies/clears exactly one
 /// filter via the existing updateFilter path, staying in sync with

@@ -13,36 +13,18 @@ class AppColors {
   static const Color backgroundLight = Color(0xFFF2F6F6);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color surface2Light = Color(0xFFE6EEEE);
-  static const Color cardLight = Color(0xFFFFFFFF);
   static const Color textPrimaryLight = Color(0xFF0B1F24);
   static const Color textSecondaryLight = Color(0xFF52696E);
   static const Color borderLight = Color(0xFFD9E4E4);
-
-  // Shorthand light aliases
-  static const Color bg = backgroundLight;
-  static const Color surface = surfaceLight;
-  static const Color surface2 = surface2Light;
-  static const Color ink = textPrimaryLight;
-  static const Color muted = textSecondaryLight;
-  static const Color lines = borderLight;
 
   // Dark theme: deep slate-teal layers; each step up is lighter, which is
   // what makes raised surfaces read as closer to the user.
   static const Color backgroundDark = Color(0xFF071214);
   static const Color surfaceDark = Color(0xFF0E1D20);
   static const Color surface2Dark = Color(0xFF16292D);
-  static const Color cardDark = Color(0xFF0E1D20);
   static const Color textPrimaryDark = Color(0xFFE8F3F2);
   static const Color textSecondaryDark = Color(0xFF8FA9AC);
   static const Color borderDark = Color(0xFF21383C);
-
-  // Shorthand dark aliases
-  static const Color darkBg = backgroundDark;
-  static const Color darkSurface = surfaceDark;
-  static const Color darkSurface2 = surface2Dark;
-  static const Color darkInk = textPrimaryDark;
-  static const Color darkMuted = textSecondaryDark;
-  static const Color darkLines = borderDark;
 
   // Status colours. Income is a true green (not teal) so it is never
   // confused with the brand colour.
@@ -50,8 +32,6 @@ class AppColors {
   static const Color expenseDark = Color(0xFFFF7A82);
   static const Color income = Color(0xFF15803D);
   static const Color incomeDark = Color(0xFF5BE29A);
-  static const Color transfer = Color(0xFF0F766E);
-  static const Color pending = Color(0xFFFFB627);
   static const Color overlay = Color(0x800A1A1E);
 
   // Category palette (charts): distinct hues that sit well beside teal.

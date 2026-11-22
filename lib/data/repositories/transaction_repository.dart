@@ -6,6 +6,8 @@ import 'package:uuid/uuid.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
+import '../../core/utils/receipt_paths.dart';
 import '../models/receipt_model.dart';
 import '../models/tag_model.dart';
 import '../models/transaction_model.dart';
@@ -14,6 +16,51 @@ import '../models/transaction_split_model.dart';
 class TransactionRepository {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
   final Uuid _uuid = const Uuid();
+
+  // Cleared when the FTS table is missing (SQLite built without FTS5);
+  // search then uses the LIKE terms only.
+  bool _ftsUsable = true;
+
+  static const String _ftsClausePrefix =
+      't.id IN (SELECT id FROM transactions_fts WHERE transactions_fts MATCH ';
+
+  /// FTS5 query with every word of [query] as a quoted prefix term, e.g.
+  /// `"chai"* "tapri"*`. Words keep letters and digits only, so the result
+  /// holds no quote and is safe inline in SQL. Null when there is no word.
+  static String? _ftsMatchExpression(String query) {
+    final words = RegExp(
+      r'[\p{L}\p{N}]+',
+      unicode: true,
+    ).allMatches(query).map((m) => '"${m[0]}"*');
+    return words.isEmpty ? null : words.join(' ');
+  }
+
+  /// Runs a query built by [_buildWhereClause]. If the FTS term fails (no
+  /// FTS table), runs it again without that term and stops using FTS.
+  Future<List<Map<String, Object?>>> _rawQueryWithFts(
+    DatabaseExecutor db,
+    String sql,
+    List<dynamic> args,
+  ) async {
+    if (!sql.contains(_ftsClausePrefix)) return db.rawQuery(sql, args);
+    try {
+      return await db.rawQuery(sql, args);
+    } on DatabaseException catch (e, st) {
+      final withoutFts = sql.replaceAll(
+        RegExp("${RegExp.escape(_ftsClausePrefix)}'[^']*'\\)"),
+        '0',
+      );
+      final rows = await db.rawQuery(withoutFts, args);
+      _ftsUsable = false;
+      await AppLogger.warning(
+        'Search index unavailable, using text matching only',
+        category: LogCategory.database,
+        error: e,
+        stackTrace: st,
+      );
+      return rows;
+    }
+  }
 
   ({String whereSql, List<dynamic> whereArgs}) _buildWhereClause({
     String? type,
@@ -64,7 +111,7 @@ class TransactionRepository {
         catClauses.add('t.category_id IN ($placeholders)');
         whereArgs.addAll(regularCatIds);
         catClauses.add(
-          't.id IN (SELECT transaction_id FROM transaction_splits WHERE category_id IN ($placeholders))',
+          'EXISTS (SELECT 1 FROM transaction_splits cs WHERE cs.transaction_id = t.id AND cs.category_id IN ($placeholders))',
         );
         whereArgs.addAll(regularCatIds);
       }
@@ -77,7 +124,7 @@ class TransactionRepository {
       if (cleanTagIds.isNotEmpty) {
         final placeholders = List.filled(cleanTagIds.length, '?').join(',');
         whereClauses.add(
-          't.id IN (SELECT transaction_id FROM transaction_tags WHERE tag_id IN ($placeholders))',
+          'EXISTS (SELECT 1 FROM transaction_tags ft WHERE ft.transaction_id = t.id AND ft.tag_id IN ($placeholders))',
         );
         whereArgs.addAll(cleanTagIds);
       }
@@ -134,11 +181,11 @@ class TransactionRepository {
     // Amount Range
     if (minAmount != null) {
       whereClauses.add('t.amount >= ?');
-      whereArgs.add(minAmount);
+      whereArgs.add(Money.toPaise(minAmount));
     }
     if (maxAmount != null) {
       whereClauses.add('t.amount <= ?');
-      whereArgs.add(maxAmount);
+      whereArgs.add(Money.toPaise(maxAmount));
     }
 
     // Receipt presence
@@ -202,8 +249,8 @@ class TransactionRepository {
         'c.name LIKE ?',
         'a.name LIKE ?',
         'da.name LIKE ?',
-        't.id IN (SELECT tt.transaction_id FROM transaction_tags tt JOIN tags tg ON tt.tag_id = tg.id WHERE tg.name LIKE ?)',
-        't.id IN (SELECT ts.transaction_id FROM transaction_splits ts LEFT JOIN categories sc ON ts.category_id = sc.id WHERE ts.note LIKE ? OR sc.name LIKE ?)',
+        'EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags tg ON tt.tag_id = tg.id WHERE tt.transaction_id = t.id AND tg.name LIKE ?)',
+        'EXISTS (SELECT 1 FROM transaction_splits ts LEFT JOIN categories sc ON ts.category_id = sc.id WHERE ts.transaction_id = t.id AND (ts.note LIKE ? OR sc.name LIKE ?))',
       ];
       whereArgs.addAll([
         term,
@@ -218,35 +265,44 @@ class TransactionRepository {
         term,
       ]);
 
+      // Word-prefix match through the FTS index, in addition to the LIKE
+      // terms, so every row that matched before still matches.
+      final ftsMatch = _ftsUsable ? _ftsMatchExpression(query) : null;
+      if (ftsMatch != null) {
+        searchClauses.add("$_ftsClausePrefix'$ftsMatch')");
+      }
+
       // Check numeric query / amount match
       final cleanedNumStr = query.replaceAll(RegExp(r'[^\d.]'), '');
       final parsedNum = double.tryParse(cleanedNumStr);
-      if (parsedNum != null && parsedNum > 0) {
+      if (parsedNum != null && parsedNum > 0 && parsedNum.isFinite) {
+        final paise = Money.toPaise(parsedNum);
         final lowerQuery = query.toLowerCase();
         if (lowerQuery.contains('above') ||
             lowerQuery.contains('more than') ||
             lowerQuery.startsWith('>')) {
           searchClauses.add('t.amount > ?');
-          whereArgs.add(parsedNum);
+          whereArgs.add(paise);
         } else if (lowerQuery.contains('below') ||
             lowerQuery.contains('less than') ||
             lowerQuery.startsWith('<')) {
           searchClauses.add('t.amount < ?');
-          whereArgs.add(parsedNum);
+          whereArgs.add(paise);
         } else {
           searchClauses.add('t.amount = ?');
-          whereArgs.add(parsedNum);
-          searchClauses.add('CAST(t.amount AS TEXT) LIKE ?');
+          whereArgs.add(paise);
+          // Amount as rupee text with two decimals, e.g. 250.50.
+          searchClauses.add("printf('%.2f', t.amount / 100.0) LIKE ?");
           whereArgs.add('%$cleanedNumStr%');
         }
       }
 
       // Check year match like '2026'
       if (RegExp(r'^\d{4}$').hasMatch(query)) {
-        searchClauses.add(
-          "strftime('%Y', t.date / 1000, 'unixepoch', 'localtime') = ?",
-        );
-        whereArgs.add(query);
+        final year = int.parse(query);
+        searchClauses.add('(t.date >= ? AND t.date < ?)');
+        whereArgs.add(DateTime(year).millisecondsSinceEpoch);
+        whereArgs.add(DateTime(year + 1).millisecondsSinceEpoch);
       }
 
       whereClauses.add('(${searchClauses.join(' OR ')})');
@@ -354,7 +410,7 @@ class TransactionRepository {
     finalWhereArgs.add(limit);
     finalWhereArgs.add(offset);
 
-    final maps = await db.rawQuery(sql, finalWhereArgs);
+    final maps = await _rawQueryWithFts(db, sql, finalWhereArgs);
     if (maps.isEmpty) return [];
 
     final txIds = maps.map((m) => m['id'] as String).toList();
@@ -427,6 +483,9 @@ class TransactionRepository {
       searchQuery: searchQuery,
     );
 
+    // Joins are only needed when the clause refers to their alias.
+    bool usesJoin(String alias) => RegExp('\\b$alias\\.').hasMatch(whereSql);
+
     final sql =
         '''
       SELECT 
@@ -434,21 +493,21 @@ class TransactionRepository {
         COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) as total_expense,
         COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) as total_income
       FROM transactions t
-      LEFT JOIN categories c ON t.category_id = c.id
-      LEFT JOIN accounts a ON t.account_id = a.id
-      LEFT JOIN accounts da ON t.destination_account_id = da.id
+      ${usesJoin('c') ? 'LEFT JOIN categories c ON t.category_id = c.id' : ''}
+      ${usesJoin('a') ? 'LEFT JOIN accounts a ON t.account_id = a.id' : ''}
+      ${usesJoin('da') ? 'LEFT JOIN accounts da ON t.destination_account_id = da.id' : ''}
       WHERE $whereSql
     ''';
 
-    final res = await db.rawQuery(sql, whereArgs);
+    final res = await _rawQueryWithFts(db, sql, whereArgs);
     if (res.isEmpty) {
       return (count: 0, totalExpense: 0.0, totalIncome: 0.0);
     }
     final row = res.first;
     return (
       count: (row['total_count'] as num? ?? 0).toInt(),
-      totalExpense: (row['total_expense'] as num? ?? 0.0).toDouble(),
-      totalIncome: (row['total_income'] as num? ?? 0.0).toDouble(),
+      totalExpense: Money.rupeesFromDb(row['total_expense']) ?? 0.0,
+      totalIncome: Money.rupeesFromDb(row['total_income']) ?? 0.0,
     );
   }
 
@@ -471,85 +530,53 @@ class TransactionRepository {
     final maps = await db.rawQuery(sql, [id]);
     if (maps.isEmpty) return null;
 
-    final tags = await _getTagsForTransaction(db, id);
-    final receipts = await _getReceiptsForTransaction(db, id);
-    final splits = await _getSplitsForTransaction(db, id);
+    final ids = [id];
+    final batchResults = await Future.wait([
+      _getBatchTags(db, ids),
+      _getBatchReceipts(db, ids),
+      _getBatchSplits(db, ids),
+    ]);
+    final batchTags = batchResults[0] as Map<String, List<TagModel>>;
+    final batchReceipts = batchResults[1] as Map<String, List<ReceiptModel>>;
+    final batchSplits =
+        batchResults[2] as Map<String, List<TransactionSplitModel>>;
     return TransactionModel.fromMap(
       maps.first,
-      tags: tags,
-      receipts: receipts,
-      splits: splits,
+      tags: batchTags[id] ?? const [],
+      receipts: batchReceipts[id] ?? const [],
+      splits: batchSplits[id] ?? const [],
     );
   }
 
   Future<void> createTransaction(TransactionModel tx) async {
     final db = await _dbHelper.database;
-    await db.transaction((txn) async {
-      await txn.insert('transactions', tx.toMap());
-      await _applyBalanceImpact(txn, tx, isReversal: false);
-
-      for (final tag in tx.tags) {
-        final cleanName = tag.name.trim();
-        if (cleanName.isEmpty) continue;
-
-        final existing = await txn.query(
-          'tags',
-          where: 'LOWER(name) = LOWER(?)',
-          whereArgs: [cleanName],
-        );
-
-        String tagId;
-        if (existing.isNotEmpty) {
-          tagId = existing.first['id'] as String;
-        } else {
-          tagId = tag.id;
-          await txn.insert('tags', {
-            'id': tagId,
-            'name': cleanName,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-
-        await txn.insert('transaction_tags', {
-          'transaction_id': tx.id,
-          'tag_id': tagId,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-
-      for (final receipt in tx.receipts) {
-        final fixedReceipt = ReceiptModel(
-          id: receipt.id,
-          transactionId: tx.id,
-          filePath: receipt.filePath,
-          thumbnailPath: receipt.thumbnailPath,
-          createdAt: receipt.createdAt,
-        );
-        await txn.insert(
-          'receipts',
-          fixedReceipt.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-
-      for (final split in tx.splits) {
-        await txn.insert('transaction_splits', {
-          'id': split.id.isEmpty ? _uuid.v4() : split.id,
-          'transaction_id': tx.id,
-          'category_id': split.categoryId,
-          'amount': split.amount,
-          'note': split.note,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-    });
-
-    if (tx.categoryId != null && tx.description.trim().isNotEmpty) {
-      await learnCategoryRule(tx.description.trim(), tx.categoryId!);
-    }
+    await db.transaction((txn) => createTransactionTxn(txn, tx));
 
     await AppLogger.info(
       'Transaction created',
       category: LogCategory.transactions,
       details: 'id ${tx.id}, type ${tx.type}',
     );
+  }
+
+  /// Writes a transaction, its tags, receipts, splits and balance impact using
+  /// the caller's database transaction, so callers can commit other writes
+  /// atomically with it. Does not log: [AppLogger] writes to this same
+  /// database and would wait for the transaction to finish.
+  Future<void> createTransactionTxn(
+    DatabaseExecutor txn,
+    TransactionModel tx, {
+    bool learnRules = true,
+  }) async {
+    await txn.insert('transactions', tx.toMap());
+    await _applyBalanceImpact(txn, tx, isReversal: false);
+    await _writeChildren(txn, tx);
+
+    if (learnRules &&
+        tx.categoryId != null &&
+        tx.description.trim().isNotEmpty) {
+      await _learnCategoryRule(txn, tx.description.trim(), tx.categoryId!);
+    }
   }
 
   Future<void> updateTransaction(TransactionModel newTx) async {
@@ -581,77 +608,82 @@ class TransactionRepository {
         whereArgs: [newTx.id],
       );
 
-      await txn.delete(
+      for (final table in const [
         'transaction_tags',
-        where: 'transaction_id = ?',
-        whereArgs: [newTx.id],
-      );
-      for (final tag in newTx.tags) {
-        final cleanName = tag.name.trim();
-        if (cleanName.isEmpty) continue;
-
-        final existing = await txn.query(
-          'tags',
-          where: 'LOWER(name) = LOWER(?)',
-          whereArgs: [cleanName],
-        );
-
-        String tagId;
-        if (existing.isNotEmpty) {
-          tagId = existing.first['id'] as String;
-        } else {
-          tagId = tag.id;
-          await txn.insert('tags', {
-            'id': tagId,
-            'name': cleanName,
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-        }
-
-        await txn.insert('transaction_tags', {
-          'transaction_id': newTx.id,
-          'tag_id': tagId,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-
-      await txn.delete(
         'receipts',
-        where: 'transaction_id = ?',
-        whereArgs: [newTx.id],
-      );
-      for (final receipt in newTx.receipts) {
-        final fixedReceipt = ReceiptModel(
-          id: receipt.id,
-          transactionId: newTx.id,
-          filePath: receipt.filePath,
-          thumbnailPath: receipt.thumbnailPath,
-          createdAt: receipt.createdAt,
-        );
-        await txn.insert(
-          'receipts',
-          fixedReceipt.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-
-      await txn.delete(
         'transaction_splits',
-        where: 'transaction_id = ?',
-        whereArgs: [newTx.id],
-      );
-      for (final split in newTx.splits) {
-        await txn.insert('transaction_splits', {
-          'id': split.id.isEmpty ? _uuid.v4() : split.id,
-          'transaction_id': newTx.id,
-          'category_id': split.categoryId,
-          'amount': split.amount,
-          'note': split.note,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      ]) {
+        await txn.delete(
+          table,
+          where: 'transaction_id = ?',
+          whereArgs: [newTx.id],
+        );
       }
+      await _writeChildren(txn, newTx);
     });
     await AppLogger.info(
       'Updated transaction ${newTx.id}',
       category: LogCategory.transactions,
     );
+  }
+
+  /// Inserts the tags (creating missing ones), receipts and splits of [tx].
+  Future<void> _writeChildren(DatabaseExecutor txn, TransactionModel tx) async {
+    for (final tag in tx.tags) {
+      final cleanName = tag.name.trim();
+      if (cleanName.isEmpty) continue;
+
+      // `tags.name` is COLLATE NOCASE, so plain equality is case-insensitive
+      // and uses the unique index.
+      final existing = await txn.query(
+        'tags',
+        where: 'name = ?',
+        whereArgs: [cleanName],
+      );
+
+      String tagId;
+      if (existing.isNotEmpty) {
+        tagId = existing.first['id'] as String;
+      } else {
+        tagId = tag.id;
+        await txn.insert('tags', {
+          'id': tagId,
+          'name': cleanName,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+
+      await txn.insert('transaction_tags', {
+        'transaction_id': tx.id,
+        'tag_id': tagId,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+
+    for (final receipt in tx.receipts) {
+      final fixedReceipt = ReceiptModel(
+        id: receipt.id,
+        transactionId: tx.id,
+        // Relative to the documents folder, so restore on another install
+        // still finds the file (see ReceiptPaths).
+        filePath: ReceiptPaths.toStored(receipt.filePath),
+        thumbnailPath: ReceiptPaths.toStored(receipt.thumbnailPath),
+        createdAt: receipt.createdAt,
+      );
+      await txn.insert(
+        'receipts',
+        fixedReceipt.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+
+    for (final split in tx.splits) {
+      await txn.insert('transaction_splits', {
+        'id': split.id.isEmpty ? _uuid.v4() : split.id,
+        'transaction_id': tx.id,
+        'category_id': split.categoryId,
+        'amount': Money.toPaise(split.amount),
+        'note': split.note,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   Future<void> softDeleteTransaction(String id) async {
@@ -720,6 +752,9 @@ class TransactionRepository {
 
   Future<void> permanentlyDeleteTransaction(String id) async {
     final db = await _dbHelper.database;
+    // Files are removed only after the database transaction commits, so a
+    // rollback never leaves rows that point at deleted images.
+    final receiptFiles = <String>[];
     await db.transaction((txn) async {
       final maps = await txn.query(
         'transactions',
@@ -740,12 +775,9 @@ class TransactionRepository {
       );
       for (final rMap in receiptMaps) {
         final receipt = ReceiptModel.fromMap(rMap);
-        try {
-          final imgFile = File(receipt.filePath);
-          if (await imgFile.exists()) await imgFile.delete();
-          final thumbFile = File(receipt.thumbnailPath);
-          if (await thumbFile.exists()) await thumbFile.delete();
-        } catch (_) {}
+        receiptFiles
+          ..add(receipt.filePath)
+          ..add(receipt.thumbnailPath);
       }
 
       await txn.delete(
@@ -765,6 +797,12 @@ class TransactionRepository {
       );
       await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
     });
+    for (final stored in receiptFiles) {
+      try {
+        final file = File(await ReceiptPaths.resolve(stored));
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
     await AppLogger.info(
       'Permanently deleted transaction $id and cleaned up receipts and splits',
       category: LogCategory.transactions,
@@ -822,7 +860,16 @@ class TransactionRepository {
 
   Future<void> learnCategoryRule(String keyword, String categoryId) async {
     try {
-      final db = await _dbHelper.database;
+      await _learnCategoryRule(await _dbHelper.database, keyword, categoryId);
+    } catch (_) {}
+  }
+
+  Future<void> _learnCategoryRule(
+    DatabaseExecutor db,
+    String keyword,
+    String categoryId,
+  ) async {
+    try {
       await db.insert('category_rules', {
         'id': _uuid.v4(),
         'keyword': keyword.toLowerCase(),
@@ -921,48 +968,32 @@ class TransactionRepository {
     return result;
   }
 
-  Future<List<TagModel>> _getTagsForTransaction(
-    DatabaseExecutor db,
-    String txId,
+  /// Adds [deltaPaise] to an account balance. Balances are integer paise, so
+  /// repeated apply and reverse cannot drift. A missing account is skipped,
+  /// as before.
+  Future<void> _adjustBalance(
+    DatabaseExecutor txn,
+    String accountId,
+    int deltaPaise,
   ) async {
-    const sql = '''
-      SELECT tag_id FROM transaction_tags WHERE transaction_id = ?
-    ''';
-    final maps = await db.rawQuery(sql, [txId]);
-    if (maps.isEmpty) return [];
-
-    final tagIds = maps.map((m) => m['tag_id'] as String).toList();
-    final placeholders = List.filled(tagIds.length, '?').join(',');
-    final tagMaps = await db.rawQuery(
-      'SELECT * FROM tags WHERE id IN ($placeholders)',
-      tagIds,
+    final accMap = await txn.query(
+      'accounts',
+      columns: ['current_balance'],
+      where: 'id = ?',
+      whereArgs: [accountId],
     );
-    return tagMaps.map((m) => TagModel.fromMap(m)).toList();
-  }
-
-  Future<List<ReceiptModel>> _getReceiptsForTransaction(
-    DatabaseExecutor db,
-    String txId,
-  ) async {
-    const sql = '''
-      SELECT * FROM receipts WHERE transaction_id = ?
-    ''';
-    final maps = await db.rawQuery(sql, [txId]);
-    return maps.map((m) => ReceiptModel.fromMap(m)).toList();
-  }
-
-  Future<List<TransactionSplitModel>> _getSplitsForTransaction(
-    DatabaseExecutor db,
-    String txId,
-  ) async {
-    const sql = '''
-      SELECT s.*, c.name as category_name
-      FROM transaction_splits s
-      LEFT JOIN categories c ON s.category_id = c.id
-      WHERE s.transaction_id = ?
-    ''';
-    final maps = await db.rawQuery(sql, [txId]);
-    return maps.map((m) => TransactionSplitModel.fromMap(m)).toList();
+    if (accMap.isEmpty) return;
+    final current = (accMap.first['current_balance'] as num).round();
+    final updated = current + deltaPaise;
+    await txn.update(
+      'accounts',
+      {
+        'current_balance': updated,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [accountId],
+    );
   }
 
   Future<void> _applyBalanceImpact(
@@ -970,87 +1001,26 @@ class TransactionRepository {
     TransactionModel tx, {
     bool isReversal = false,
   }) async {
-    final mult = isReversal ? -1 : 1;
+    final amount = Money.toPaise(tx.amount) * (isReversal ? -1 : 1);
 
     if (tx.type == 'expense') {
       if (tx.paymentMethod != 'Cash') {
-        final accMap = await txn.query(
-          'accounts',
-          where: 'id = ?',
-          whereArgs: [tx.accountId],
-        );
-        if (accMap.isNotEmpty) {
-          final current = (accMap.first['current_balance'] as num).toDouble();
-          final updated = current - (tx.amount * mult);
-          await txn.update(
-            'accounts',
-            {
-              'current_balance': updated,
-              'updated_at': DateTime.now().millisecondsSinceEpoch,
-            },
-            where: 'id = ?',
-            whereArgs: [tx.accountId],
-          );
-        }
+        await _adjustBalance(txn, tx.accountId, -amount);
       }
     } else if (tx.type == 'income') {
-      final accMap = await txn.query(
-        'accounts',
-        where: 'id = ?',
-        whereArgs: [tx.accountId],
-      );
-      if (accMap.isNotEmpty) {
-        final current = (accMap.first['current_balance'] as num).toDouble();
-        final updated = current + (tx.amount * mult);
-        await txn.update(
-          'accounts',
-          {
-            'current_balance': updated,
-            'updated_at': DateTime.now().millisecondsSinceEpoch,
-          },
-          where: 'id = ?',
-          whereArgs: [tx.accountId],
-        );
-      }
+      await _adjustBalance(txn, tx.accountId, amount);
     } else if (tx.type == 'transfer') {
-      final fromAccMap = await txn.query(
-        'accounts',
-        where: 'id = ?',
-        whereArgs: [tx.accountId],
-      );
-      if (fromAccMap.isNotEmpty) {
-        final current = (fromAccMap.first['current_balance'] as num).toDouble();
-        final updated = current - (tx.amount * mult);
-        await txn.update(
-          'accounts',
-          {
-            'current_balance': updated,
-            'updated_at': DateTime.now().millisecondsSinceEpoch,
-          },
-          where: 'id = ?',
-          whereArgs: [tx.accountId],
+      final destination = tx.destinationAccountId;
+      // Only new writes are validated. Reversing an existing row must still
+      // work so that a transfer saved by an older version can be deleted.
+      if (!isReversal && (destination == null || destination == tx.accountId)) {
+        throw ArgumentError(
+          'A transfer needs a destination account different from the source.',
         );
       }
-
-      if (tx.destinationAccountId != null) {
-        final toAccMap = await txn.query(
-          'accounts',
-          where: 'id = ?',
-          whereArgs: [tx.destinationAccountId],
-        );
-        if (toAccMap.isNotEmpty) {
-          final current = (toAccMap.first['current_balance'] as num).toDouble();
-          final updated = current + (tx.amount * mult);
-          await txn.update(
-            'accounts',
-            {
-              'current_balance': updated,
-              'updated_at': DateTime.now().millisecondsSinceEpoch,
-            },
-            where: 'id = ?',
-            whereArgs: [tx.destinationAccountId],
-          );
-        }
+      await _adjustBalance(txn, tx.accountId, -amount);
+      if (destination != null) {
+        await _adjustBalance(txn, destination, amount);
       }
     }
   }

@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class KhataPersonModel {
   final String id;
   final String name;
@@ -100,7 +102,7 @@ class KhataPersonModel {
       lookupKey: map['lookup_key'] as String?,
       source: (map['source'] as String?) ?? 'manual',
       isArchived: (map['is_archived'] as int?) == 1,
-      netBalance: (map['net_balance'] as num?)?.toDouble() ?? netBalance,
+      netBalance: Money.rupeesFromDb(map['net_balance']) ?? netBalance,
       lastEntryDate: map['last_entry_date'] != null
           ? DateTime.fromMillisecondsSinceEpoch(map['last_entry_date'] as int)
           : lastEntryDate,

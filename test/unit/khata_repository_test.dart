@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mykhata/core/database/database_helper.dart';
+import 'package:mykhata/core/utils/money.dart';
 import 'package:mykhata/data/models/account_model.dart';
 import 'package:mykhata/data/models/khata_entry_model.dart';
 import 'package:mykhata/data/repositories/account_repository.dart';
@@ -181,7 +182,7 @@ void main() {
 
       // Verify account balance decreased by ₹2,000 -> ₹8,000
       var accRow = await db.query('accounts', where: 'id = ?', whereArgs: [acc.id]);
-      expect((accRow.first['current_balance'] as num).toDouble(), equals(8000.0));
+      expect(Money.rupeesFromDb(accRow.first['current_balance']), equals(8000.0));
 
       // Verify reconcileAccount passes with zero drift!
       var rec = await accountRepo.reconcileAccount(acc.id);
@@ -200,7 +201,7 @@ void main() {
 
       // Verify account balance increased back to ₹10,000
       accRow = await db.query('accounts', where: 'id = ?', whereArgs: [acc.id]);
-      expect((accRow.first['current_balance'] as num).toDouble(), equals(10000.0));
+      expect(Money.rupeesFromDb(accRow.first['current_balance']), equals(10000.0));
 
       rec = await accountRepo.reconcileAccount(acc.id);
       expect(rec.isMatch, isTrue);
@@ -210,7 +211,7 @@ void main() {
       await repo.deleteEntry(lentEntry.id);
       // lentEntry reduced balance by 2000, deleting it increases it by 2000 -> 12000
       accRow = await db.query('accounts', where: 'id = ?', whereArgs: [acc.id]);
-      expect((accRow.first['current_balance'] as num).toDouble(), equals(12000.0));
+      expect(Money.rupeesFromDb(accRow.first['current_balance']), equals(12000.0));
 
       rec = await accountRepo.reconcileAccount(acc.id);
       expect(rec.isMatch, isTrue);

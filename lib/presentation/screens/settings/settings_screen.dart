@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/navigation/app_routes.dart';
@@ -10,6 +11,7 @@ import '../../../services/backup/data_reset_service.dart';
 import '../../providers/account_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/data_refresh.dart';
+import '../../providers/recurring_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sms_review_providers.dart';
 import '../../providers/transaction_providers.dart';
@@ -32,6 +34,7 @@ import 'receipt_gallery_screen.dart';
 import 'recently_deleted_screen.dart';
 import 'recurring_payments_screen.dart';
 import 'tags_management_screen.dart';
+import '../tiffin/tiffin_screen.dart';
 import '../khata/khata_list_screen.dart';
 import '../../providers/contact_providers.dart';
 import '../../../services/contacts/contact_service.dart';
@@ -69,10 +72,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
-  Future<void> _editName(
-    BuildContext context,
-    String current,
-  ) async {
+  Future<void> _editName(BuildContext context, String current) async {
     final values = await showFieldsSheet(
       context,
       title: 'Your name',
@@ -101,12 +101,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     required Future<bool> Function() requestPermission,
     required String deniedMessage,
     VoidCallback? onDenied,
+    VoidCallback? onChanged,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
     if (value) {
       final granted = await requestPermission();
       if (!granted) {
         await notifier.set(false);
+        onChanged?.call();
         if (onDenied != null) {
           onDenied();
         } else {
@@ -116,12 +118,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       }
     }
     await notifier.set(value);
+    onChanged?.call();
   }
 
-  Future<void> _toggleBiometrics(
-    BuildContext context,
-    bool value,
-  ) async {
+  /// Reloading the rules re-runs [ReminderScheduler.sync] with the saved prefs.
+  void _resyncReminders() =>
+      ref.read(recurringListProvider.notifier).loadRecurringPayments();
+
+  Future<void> _toggleBiometrics(BuildContext context, bool value) async {
     final messenger = ScaffoldMessenger.of(context);
     final success = await ref
         .read(authProvider.notifier)
@@ -160,6 +164,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
+  Future<bool> _requestNotificationPermission() async {
+    final android = FlutterLocalNotificationsPlugin()
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    // Null on platforms without a runtime notification permission.
+    return await android?.requestNotificationsPermission() ?? true;
+  }
+
+  void _showLeadDaysSheet(BuildContext context) {
+    AppBottomSheet.show<void>(
+      context,
+      title: 'Remind me',
+      builder: (_) => Consumer(
+        builder: (context, ref, _) {
+          final days = ref.watch(reminderLeadDaysProvider);
+          return SegmentedTabs(
+            options: const ['1 day', '2 days', '3 days'],
+            selected: days == 1 ? '1 day' : '$days days',
+            onSelected: (label) async {
+              await ref
+                  .read(reminderLeadDaysProvider.notifier)
+                  .set(int.parse(label.substring(0, 1)));
+              _resyncReminders();
+            },
+          );
+        },
+      ),
+    );
+  }
+
   void _showAbout(BuildContext context) {
     AppRoutes.push(context, const AboutScreen());
   }
@@ -173,7 +208,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final confirmed = await confirmDestructive(
       context,
       title: 'Delete all data?',
-      message: 'This permanently erases every transaction, account, budget, recurring payment, tag, receipt and log on this phone, and MyKhata starts fresh.\n\nA safety backup is created automatically first. If it cannot be created, nothing is deleted.',
+      message: 'This permanently erases every transaction, account, budget, recurring payment, tiffin record, tag, receipt and log on this phone, and MyKhata starts fresh.\n\nA safety backup is created automatically first and kept in this app\'s private storage (the newest 3 are kept). If it cannot be created, nothing is deleted.',
       confirmLabel: 'Delete everything',
     );
     if (!confirmed || !context.mounted) return;
@@ -243,6 +278,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final locationOn = ref.watch(autoLocationCaptureProvider);
     final contactPerm = ref.watch(contactPermissionControllerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final remindersOn = ref.watch(recurringRemindersProvider);
+    final leadDays = ref.watch(reminderLeadDaysProvider);
     final waiting = ref.watch(smsQueueProvider('detected')).value?.length ?? 0;
     final primaryAccount = (ref.watch(accountListProvider).value ?? const [])
         .where((a) => a.isPrimary)
@@ -369,6 +406,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     AppRoutes.push(context, const RecurringPaymentsScreen()),
               ),
               ListRowTile(
+                emoji: '🍱',
+                title: 'Tiffin tracker',
+                onTap: () => AppRoutes.push(context, const TiffinScreen()),
+              ),
+              ListRowTile(
                 emoji: '🧾',
                 title: 'Receipts',
                 onTap: () =>
@@ -378,8 +420,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 emoji: '👥',
                 title: 'Khata · People ledger',
                 subtitle: 'Track money lent and borrowed with people',
-                onTap: () =>
-                    AppRoutes.push(context, const KhataListScreen()),
+                onTap: () => AppRoutes.push(context, const KhataListScreen()),
               ),
             ]),
             const SizedBox(height: 22),
@@ -434,6 +475,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 ),
               ),
               ListRowTile(
+                emoji: '⏰',
+                title: 'Recurring payment reminders',
+                subtitle: 'A notification before a payment is due',
+                trailing: toggle(
+                  remindersOn,
+                  (v) => _togglePermissionPref(
+                    context: context,
+                    value: v,
+                    notifier: ref.read(recurringRemindersProvider.notifier),
+                    requestPermission: _requestNotificationPermission,
+                    onChanged: _resyncReminders,
+                    deniedMessage: 'Notification permission is needed for reminders. You can allow it in Android Settings.',
+                  ),
+                ),
+              ),
+              if (remindersOn)
+                ListRowTile(
+                  emoji: '📅',
+                  title: 'Remind me',
+                  subtitle:
+                      '$leadDays ${leadDays == 1 ? 'day' : 'days'} before the due date',
+                  onTap: () => _showLeadDaysSheet(context),
+                ),
+              ListRowTile(
                 emoji: '👥',
                 title: 'Contacts for expense splitting',
                 subtitle: switch (contactPerm) {
@@ -449,8 +514,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     'Not requested · Tap to allow access',
                 },
                 trailing: contactPerm.isGranted
-                    ? Icon(Icons.check_circle_rounded, color: p.primary, size: 20)
-                    : Icon(Icons.chevron_right_rounded, color: p.muted, size: 20),
+                    ? Icon(
+                        Icons.check_circle_rounded,
+                        color: p.primary,
+                        size: 20,
+                      )
+                    : Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.muted,
+                        size: 20,
+                      ),
                 onTap: () async {
                   if (contactPerm.isGranted) {
                     ScaffoldMessenger.of(context).showSnackBar(

@@ -166,7 +166,7 @@ void main() {
       await db.insert('transactions', {
         'id': 'tx1',
         'type': 'expense',
-        'amount': 25.0,
+        'amount': 2500, // paise
         'description': 'Tea',
         'payment_method': 'UPI',
         'account_id': 'a',

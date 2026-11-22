@@ -285,12 +285,16 @@ class _KhataSummarySection extends ConsumerWidget {
               SectionHeader(
                 title: 'Khata · People Ledger',
                 actionLabel: 'Open',
-                onAction: () => AppRoutes.push(context, const KhataListScreen()),
+                onAction: () =>
+                    AppRoutes.push(context, const KhataListScreen()),
               ),
               Pressable(
                 onTap: () => AppRoutes.push(context, const KhataListScreen()),
                 child: AppCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -300,7 +304,11 @@ class _KhataSummarySection extends ConsumerWidget {
                           color: p.primary.withValues(alpha: 0.12),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(Icons.people_outline_rounded, color: p.primary, size: 22),
+                        child: Icon(
+                          Icons.people_outline_rounded,
+                          color: p.primary,
+                          size: 22,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -309,7 +317,8 @@ class _KhataSummarySection extends ConsumerWidget {
                           children: [
                             Text(
                               '${summary.activePeopleCount} ${summary.activePeopleCount == 1 ? 'person' : 'people'} in ledger',
-                              style: AppText.body(p.ink).copyWith(fontWeight: FontWeight.w600),
+                              style: AppText.body(p.ink)
+                                  .copyWith(fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 2),
                             Text(
@@ -319,7 +328,11 @@ class _KhataSummarySection extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      Icon(Icons.chevron_right_rounded, color: p.muted, size: 20),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.muted,
+                        size: 20,
+                      ),
                     ],
                   ),
                 ),
@@ -465,6 +478,8 @@ class _UpcomingRecurringSection extends ConsumerWidget {
                 );
               }
               final dateFormat = DateFormat('d MMM');
+              final now = DateTime.now();
+              final today = DateTime(now.year, now.month, now.day);
               return SettingsGroup(
                 children: [
                   for (final r in list.take(3))
@@ -472,7 +487,7 @@ class _UpcomingRecurringSection extends ConsumerWidget {
                       emoji: '🔁',
                       title: r.name,
                       subtitle:
-                          'Due ${dateFormat.format(r.nextDueDate)} · ${r.frequency}',
+                          '${r.nextDueDate.isBefore(today) ? 'Overdue' : 'Due'} ${dateFormat.format(r.nextDueDate)} · ${r.frequency}',
                       trailing: Text(
                         CurrencyFormatter.format(r.amount),
                         style: AppText.bodyStrong(p.expense),
@@ -898,7 +913,7 @@ class _BillsDueAttentionCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$count ${count == 1 ? 'bill' : 'bills'} due this week',
+                  '$count ${count == 1 ? 'bill' : 'bills'} due or overdue',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.bodyStrong(p.ink),

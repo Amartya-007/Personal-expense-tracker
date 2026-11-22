@@ -3,8 +3,8 @@ class DatabaseTables {
     CREATE TABLE accounts (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      current_balance REAL NOT NULL,
-      initial_balance REAL NOT NULL,
+      current_balance INTEGER NOT NULL,
+      initial_balance INTEGER NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
       is_primary INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
@@ -51,7 +51,7 @@ class DatabaseTables {
     CREATE TABLE transactions (
       id TEXT PRIMARY KEY,
       type TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       description TEXT NOT NULL,
       category_id TEXT,
       payment_method TEXT NOT NULL,
@@ -92,7 +92,7 @@ class DatabaseTables {
       id TEXT PRIMARY KEY,
       transaction_id TEXT NOT NULL,
       category_id TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       note TEXT,
       FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE CASCADE,
       FOREIGN KEY (category_id) REFERENCES categories(id)
@@ -115,7 +115,7 @@ class DatabaseTables {
       id TEXT PRIMARY KEY,
       category_id TEXT NOT NULL,
       period TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       start_date INTEGER NOT NULL,
       end_date INTEGER NOT NULL,
       created_at INTEGER NOT NULL,
@@ -127,7 +127,7 @@ class DatabaseTables {
     CREATE TABLE recurring_payments (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       category_id TEXT NOT NULL,
       account_id TEXT NOT NULL,
       payment_method TEXT NOT NULL,
@@ -146,7 +146,7 @@ class DatabaseTables {
       id TEXT PRIMARY KEY,
       raw_sms TEXT NOT NULL,
       sender TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       direction TEXT NOT NULL,
       merchant TEXT,
       bank_name TEXT,
@@ -166,9 +166,9 @@ class DatabaseTables {
     CREATE TABLE balance_adjustments (
       id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL,
-      previous_balance REAL NOT NULL,
-      new_balance REAL NOT NULL,
-      adjustment_amount REAL NOT NULL,
+      previous_balance INTEGER NOT NULL,
+      new_balance INTEGER NOT NULL,
+      adjustment_amount INTEGER NOT NULL,
       reason TEXT,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (account_id) REFERENCES accounts(id)
@@ -258,7 +258,7 @@ class DatabaseTables {
       id TEXT PRIMARY KEY,
       person_id TEXT NOT NULL,
       type TEXT NOT NULL,
-      amount REAL NOT NULL,
+      amount INTEGER NOT NULL,
       sign INTEGER NOT NULL DEFAULT 1,
       date INTEGER NOT NULL,
       notes TEXT,
@@ -267,8 +267,10 @@ class DatabaseTables {
       is_settled INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
+      split_id TEXT,
       FOREIGN KEY (person_id) REFERENCES khata_people(id) ON DELETE CASCADE,
-      FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL
+      FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL,
+      FOREIGN KEY (split_id) REFERENCES expense_splits(id) ON DELETE CASCADE
     );
   ''';
 
@@ -301,7 +303,7 @@ class DatabaseTables {
     CREATE TABLE IF NOT EXISTS expense_splits (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
-      total_amount REAL NOT NULL,
+      total_amount INTEGER NOT NULL,
       payer_type TEXT NOT NULL DEFAULT 'user',
       payer_person_id TEXT,
       group_id TEXT,
@@ -328,7 +330,7 @@ class DatabaseTables {
       person_name TEXT NOT NULL,
       person_phone TEXT,
       share_value REAL NOT NULL,
-      allocated_amount REAL NOT NULL,
+      allocated_amount INTEGER NOT NULL,
       is_settled INTEGER NOT NULL DEFAULT 0,
       notes TEXT,
       created_at INTEGER NOT NULL,
@@ -356,6 +358,68 @@ class DatabaseTables {
     'CREATE INDEX IF NOT EXISTS idx_split_participants_person ON split_participants(person_id);',
   ];
 
+  /// Columns that hold money as integer paise since v8, per table, with the
+  /// CREATE statement each table is rebuilt from. `split_participants.
+  /// share_value` is a percentage, share count or amount by split mode, so it
+  /// stays REAL. Latitude and longitude stay REAL.
+  static const Map<String, ({String ddl, List<String> moneyColumns})>
+  moneyTables = {
+    'accounts': (
+      ddl: createAccountsTable,
+      moneyColumns: ['current_balance', 'initial_balance'],
+    ),
+    'transactions': (ddl: createTransactionsTable, moneyColumns: ['amount']),
+    'transaction_splits': (
+      ddl: createTransactionSplitsTable,
+      moneyColumns: ['amount'],
+    ),
+    'budgets': (ddl: createBudgetsTable, moneyColumns: ['amount']),
+    'recurring_payments': (
+      ddl: createRecurringPaymentsTable,
+      moneyColumns: ['amount'],
+    ),
+    'sms_review_queue': (
+      ddl: createSmsReviewQueueTable,
+      moneyColumns: ['amount'],
+    ),
+    'balance_adjustments': (
+      ddl: createBalanceAdjustmentsTable,
+      moneyColumns: ['previous_balance', 'new_balance', 'adjustment_amount'],
+    ),
+    'khata_entries': (ddl: createKhataEntriesTable, moneyColumns: ['amount']),
+    'expense_splits': (
+      ddl: createExpenseSplitsTable,
+      moneyColumns: ['total_amount'],
+    ),
+    'split_participants': (
+      ddl: createSplitParticipantsTable,
+      moneyColumns: ['allocated_amount'],
+    ),
+  };
+
+  static const List<String> ftsStatements = [
+    createFtsTable,
+    createFtsTriggerInsert,
+    createFtsTriggerDelete,
+    createFtsTriggerUpdate,
+  ];
+
+  /// Repopulates the FTS table from `transactions`. The FTS table stores its
+  /// own copy of the text, so FTS5's 'rebuild' command would not resync it.
+  static const List<String> rebuildFtsStatements = [
+    'DELETE FROM transactions_fts;',
+    "INSERT INTO transactions_fts(id, description, note, payment_method) "
+        "SELECT id, description, coalesce(note, ''), payment_method "
+        'FROM transactions;',
+  ];
+
+  /// Indexes removed in v7: `idx_tx_deleted` is a prefix of
+  /// `idx_tx_active_date_id`, and `category_rules.keyword` is already UNIQUE.
+  static const List<String> droppedIndexes = [
+    'idx_tx_deleted',
+    'idx_cat_rules_kw',
+  ];
+
   static const List<String> createIndexes = [
     // Optimal Composite Index covering (deleted_at, date DESC, id DESC) for keyset pagination & queries
     'CREATE INDEX IF NOT EXISTS idx_tx_active_date_id ON transactions(deleted_at, date DESC, id DESC);',
@@ -364,16 +428,192 @@ class DatabaseTables {
     'CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id, deleted_at);',
     'CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id, deleted_at);',
     'CREATE INDEX IF NOT EXISTS idx_tx_payment ON transactions(payment_method, deleted_at);',
-    'CREATE INDEX IF NOT EXISTS idx_tx_deleted ON transactions(deleted_at);',
     'CREATE INDEX IF NOT EXISTS idx_tx_sms ON transactions(sms_message_id);',
     'CREATE INDEX IF NOT EXISTS idx_tx_recurring ON transactions(recurring_payment_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tx_external_ref ON transactions(external_reference);',
+    'CREATE INDEX IF NOT EXISTS idx_tx_dest_account ON transactions(destination_account_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tx_type_date_active ON transactions(type, date) WHERE deleted_at IS NULL;',
     'CREATE INDEX IF NOT EXISTS idx_sms_status ON sms_review_queue(status, date DESC);',
-    'CREATE INDEX IF NOT EXISTS idx_cat_rules_kw ON category_rules(keyword);',
+    'CREATE INDEX IF NOT EXISTS idx_sms_message_id ON sms_review_queue(sms_message_id);',
+    'CREATE INDEX IF NOT EXISTS idx_sms_ref_direction ON sms_review_queue(reference_id, direction);',
+    'CREATE INDEX IF NOT EXISTS idx_sms_amount ON sms_review_queue(amount);',
     'CREATE INDEX IF NOT EXISTS idx_receipts_tx ON receipts(transaction_id);',
     'CREATE INDEX IF NOT EXISTS idx_tx_splits_tx ON transaction_splits(transaction_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tx_splits_category ON transaction_splits(category_id, transaction_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tx_tags_tag ON transaction_tags(tag_id, transaction_id);',
+    'CREATE INDEX IF NOT EXISTS idx_balance_adj_account ON balance_adjustments(account_id);',
+    'CREATE INDEX IF NOT EXISTS idx_budgets_category ON budgets(category_id);',
+    'CREATE INDEX IF NOT EXISTS idx_recurring_category ON recurring_payments(category_id);',
+    'CREATE INDEX IF NOT EXISTS idx_recurring_account ON recurring_payments(account_id);',
+    'CREATE INDEX IF NOT EXISTS idx_khata_entries_split ON khata_entries(split_id);',
     createPrimaryAccountIndex,
     ...createAppLogIndexes,
     ...createKhataIndexes,
     ...createExpenseGroupAndSplitIndexes,
+  ];
+
+  // ── Tiffin tracker (v9). Not part of [createIndexes]: the v7 and v8 steps
+  // run that list on databases that have no tiffin tables yet. ──────────────
+
+  static const String createTiffinProvidersTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_providers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+      policy_type TEXT NOT NULL DEFAULT 'carry_all'
+        CHECK (policy_type IN ('carry_all','carry_capped','expire_after_days','no_carry')),
+      policy_value INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      CHECK ((policy_type = 'carry_capped' AND policy_value BETWEEN 1 AND 9999)
+          OR (policy_type = 'expire_after_days' AND policy_value BETWEEN 1 AND 3650)
+          OR (policy_type IN ('carry_all','no_carry') AND policy_value IS NULL))
+    )
+  ''';
+
+  static const String createTiffinPeriodsTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_periods (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      allocation INTEGER NOT NULL CHECK (allocation BETWEEN 0 AND 9999),
+      policy_type TEXT NOT NULL,
+      policy_value INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      CHECK (end_date >= start_date),
+      FOREIGN KEY (provider_id) REFERENCES tiffin_providers(id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const String createTiffinScheduleVersionsTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_schedule_versions (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      effective_from TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE (provider_id, effective_from),
+      FOREIGN KEY (provider_id) REFERENCES tiffin_providers(id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const String createTiffinMealSlotsTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_meal_slots (
+      id TEXT PRIMARY KEY,
+      version_id TEXT NOT NULL,
+      weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+      name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 30),
+      slot_key TEXT NOT NULL,
+      scheduled_minutes INTEGER NOT NULL CHECK (scheduled_minutes BETWEEN 0 AND 1439),
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (version_id, weekday, slot_key),
+      FOREIGN KEY (version_id) REFERENCES tiffin_schedule_versions(id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const String createTiffinMealEntriesTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_meal_entries (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      period_id TEXT NOT NULL,
+      entry_date TEXT NOT NULL,
+      slot_name TEXT NOT NULL,
+      slot_key TEXT NOT NULL,
+      scheduled_minutes INTEGER NOT NULL CHECK (scheduled_minutes BETWEEN 0 AND 1439),
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending','taken','skipped','cancelled')),
+      actual_minutes INTEGER CHECK (actual_minutes IS NULL OR actual_minutes BETWEEN 0 AND 1439),
+      remembered_actual_minutes INTEGER
+        CHECK (remembered_actual_minutes IS NULL OR remembered_actual_minutes BETWEEN 0 AND 1439),
+      reason TEXT CHECK (reason IS NULL OR length(reason) <= 200),
+      status_changed_at INTEGER NOT NULL,
+      revision INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      CHECK (actual_minutes IS NULL OR status = 'taken'),
+      UNIQUE (provider_id, entry_date, slot_key),
+      FOREIGN KEY (provider_id) REFERENCES tiffin_providers(id) ON DELETE CASCADE,
+      FOREIGN KEY (period_id) REFERENCES tiffin_periods(id) ON DELETE RESTRICT
+    )
+  ''';
+
+  static const String createTiffinCreditLedgerTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_credit_ledger (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      period_id TEXT NOT NULL,
+      entry_id TEXT,
+      entry_type TEXT NOT NULL
+        CHECK (entry_type IN ('grant','consume','restore','carry_in','carry_out','expire','adjust')),
+      amount INTEGER NOT NULL,
+      ledger_date TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      CHECK (entry_type <> 'consume' OR amount = -1),
+      CHECK (entry_type <> 'restore' OR amount = 1),
+      CHECK (entry_type <> 'grant' OR amount >= 0),
+      FOREIGN KEY (provider_id) REFERENCES tiffin_providers(id) ON DELETE CASCADE,
+      FOREIGN KEY (period_id) REFERENCES tiffin_periods(id) ON DELETE CASCADE,
+      FOREIGN KEY (entry_id) REFERENCES tiffin_meal_entries(id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const String createTiffinBulkOperationsTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_bulk_operations (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      scope_type TEXT NOT NULL CHECK (scope_type IN ('all','slots')),
+      scope_slot_keys TEXT,
+      reason TEXT CHECK (reason IS NULL OR length(reason) <= 200),
+      affected_count INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      undone_at INTEGER,
+      CHECK (end_date >= start_date),
+      FOREIGN KEY (provider_id) REFERENCES tiffin_providers(id) ON DELETE CASCADE
+    )
+  ''';
+
+  static const String createTiffinBulkChangesTable = '''
+    CREATE TABLE IF NOT EXISTS tiffin_bulk_changes (
+      bulk_id TEXT NOT NULL,
+      entry_id TEXT NOT NULL,
+      period_id TEXT NOT NULL,
+      existed_before INTEGER NOT NULL,
+      prev_status TEXT,
+      prev_actual_minutes INTEGER,
+      prev_remembered_minutes INTEGER,
+      prev_reason TEXT,
+      revision_after INTEGER NOT NULL,
+      PRIMARY KEY (bulk_id, entry_id),
+      FOREIGN KEY (bulk_id) REFERENCES tiffin_bulk_operations(id) ON DELETE CASCADE,
+      FOREIGN KEY (entry_id) REFERENCES tiffin_meal_entries(id) ON DELETE CASCADE,
+      FOREIGN KEY (period_id) REFERENCES tiffin_periods(id) ON DELETE CASCADE
+    )
+  ''';
+
+  /// Parents before children.
+  static const List<String> createTiffinTables = [
+    createTiffinProvidersTable,
+    createTiffinPeriodsTable,
+    createTiffinScheduleVersionsTable,
+    createTiffinMealSlotsTable,
+    createTiffinMealEntriesTable,
+    createTiffinCreditLedgerTable,
+    createTiffinBulkOperationsTable,
+    createTiffinBulkChangesTable,
+  ];
+
+  static const List<String> createTiffinIndexes = [
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_entries_date ON tiffin_meal_entries(entry_date DESC, id DESC);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_entries_status ON tiffin_meal_entries(status, entry_date DESC);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_entries_period ON tiffin_meal_entries(period_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_ledger_period ON tiffin_credit_ledger(period_id, entry_type);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_ledger_entry ON tiffin_credit_ledger(entry_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_periods_dates ON tiffin_periods(provider_id, start_date, end_date);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_versions_eff ON tiffin_schedule_versions(provider_id, effective_from DESC);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_bulk_changes_entry ON tiffin_bulk_changes(entry_id);',
+    'CREATE INDEX IF NOT EXISTS idx_tiffin_bulk_ops_created ON tiffin_bulk_operations(created_at DESC);',
   ];
 }

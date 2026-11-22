@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import '../../core/utils/money.dart';
 import '../models/account_model.dart';
 import '../models/balance_adjustment_model.dart';
 
@@ -125,7 +126,7 @@ class AccountRepository {
       await txn.update(
         'accounts',
         {
-          'current_balance': newBalance,
+          'current_balance': Money.toPaise(newBalance),
           'updated_at': now.millisecondsSinceEpoch,
         },
         where: 'id = ?',
@@ -152,57 +153,47 @@ class AccountRepository {
   }
 
   /// Reconciles account ledger against transactions and balance adjustments (Improvement 3).
+  ///
+  /// All figures are read in ONE statement inside one transaction, so a write
+  /// between reads cannot make the ledger look off. Money is integer paise
+  /// here, so the comparison is exact.
   Future<({double expectedBalance, double actualBalance, bool isMatch, double drift})> reconcileAccount(String accountId) async {
     final db = await _dbHelper.database;
-    final accMap = await db.query('accounts', where: 'id = ?', whereArgs: [accountId]);
-    if (accMap.isEmpty) throw Exception('Account not found');
+    return db.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        '''
+        SELECT a.current_balance AS actual, a.initial_balance AS initial,
+          (SELECT COALESCE(SUM(amount), 0) FROM transactions
+            WHERE account_id = a.id AND type = 'income' AND deleted_at IS NULL) AS income,
+          (SELECT COALESCE(SUM(amount), 0) FROM transactions
+            WHERE account_id = a.id AND type = 'expense' AND payment_method != 'Cash' AND deleted_at IS NULL) AS expense,
+          (SELECT COALESCE(SUM(amount), 0) FROM transactions
+            WHERE account_id = a.id AND type = 'transfer' AND deleted_at IS NULL) AS trans_out,
+          (SELECT COALESCE(SUM(amount), 0) FROM transactions
+            WHERE destination_account_id = a.id AND type = 'transfer' AND deleted_at IS NULL) AS trans_in,
+          (SELECT COALESCE(SUM(adjustment_amount), 0) FROM balance_adjustments
+            WHERE account_id = a.id) AS adjustments
+        FROM accounts a WHERE a.id = ?
+        ''',
+        [accountId],
+      );
+      if (rows.isEmpty) throw Exception('Account not found');
+      final r = rows.first;
+      int p(String k) => (r[k] as num).round();
 
-    final account = AccountModel.fromMap(accMap.first);
-    final initial = account.initialBalance;
+      final expected =
+          p('initial') + p('income') - p('expense') - p('trans_out') + p('trans_in') + p('adjustments');
+      final actual = p('actual');
+      final driftPaise = (actual - expected).abs();
 
-    final incRes = await db.rawQuery(
-      'SELECT SUM(amount) as total FROM transactions WHERE account_id = ? AND type = \'income\' AND deleted_at IS NULL',
-      [accountId],
-    );
-    final totalIncome = (incRes.first['total'] as num?)?.toDouble() ?? 0.0;
-
-    final expRes = await db.rawQuery(
-      'SELECT SUM(amount) as total FROM transactions WHERE account_id = ? AND type = \'expense\' AND payment_method != \'Cash\' AND deleted_at IS NULL',
-      [accountId],
-    );
-    final totalExpense = (expRes.first['total'] as num?)?.toDouble() ?? 0.0;
-
-    final transOutRes = await db.rawQuery(
-      'SELECT SUM(amount) as total FROM transactions WHERE account_id = ? AND type = \'transfer\' AND deleted_at IS NULL',
-      [accountId],
-    );
-    final totalTransOut = (transOutRes.first['total'] as num?)?.toDouble() ?? 0.0;
-
-    final transInRes = await db.rawQuery(
-      'SELECT SUM(amount) as total FROM transactions WHERE destination_account_id = ? AND type = \'transfer\' AND deleted_at IS NULL',
-      [accountId],
-    );
-    final totalTransIn = (transInRes.first['total'] as num?)?.toDouble() ?? 0.0;
-
-    final adjRes = await db.rawQuery(
-      'SELECT SUM(adjustment_amount) as total FROM balance_adjustments WHERE account_id = ?',
-      [accountId],
-    );
-    final totalAdjustments = (adjRes.first['total'] as num?)?.toDouble() ?? 0.0;
-
-    final expectedBalance = initial + totalIncome - totalExpense - totalTransOut + totalTransIn + totalAdjustments;
-    final actualBalance = account.currentBalance;
-    final drift = (actualBalance - expectedBalance).abs();
-    final isMatch = drift < 0.01;
-
-    return (
-      expectedBalance: expectedBalance,
-      actualBalance: actualBalance,
-      isMatch: isMatch,
-      drift: drift,
-    );
+      return (
+        expectedBalance: Money.fromPaise(expected),
+        actualBalance: Money.fromPaise(actual),
+        isMatch: driftPaise == 0,
+        drift: Money.fromPaise(driftPaise),
+      );
+    });
   }
-
   /// Brings the stored balance back to what the ledger says it should be.
   ///
   /// This is an explicit, approved correction, not a silent fix: the caller
@@ -225,11 +216,11 @@ class AccountRepository {
     final changed = await db.update(
       'accounts',
       {
-        'current_balance': result.expectedBalance,
+        'current_balance': Money.toPaise(result.expectedBalance),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: 'id = ? AND current_balance = ?',
-      whereArgs: [accountId, seenBalance],
+      whereArgs: [accountId, Money.toPaise(seenBalance)],
     );
     if (changed == 0) return false;
 

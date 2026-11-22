@@ -16,7 +16,8 @@ class SmsCaptureMessage {
   });
 
   factory SmsCaptureMessage.fromMap(Map<dynamic, dynamic> map) {
-    final ts = (map['receivedAt'] as num?)?.toInt() ?? 0;
+    // The pending queue calls it receivedAt, the inbox reader date.
+    final ts = ((map['receivedAt'] ?? map['date']) as num?)?.toInt() ?? 0;
     return SmsCaptureMessage(
       id: map['id'] as String? ?? '',
       sender: map['sender'] as String? ?? '',
@@ -78,6 +79,36 @@ class SmsCaptureService {
     }
   }
 
+  /// Reads the newest [limit] messages (1 to 1000) of the SMS inbox. Needs
+  /// the SMS permission; returns an empty list without it.
+  static Future<List<SmsCaptureMessage>> readInbox(int limit) async {
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('getInboxSms', {
+        'limit': limit,
+      });
+      return (raw ?? [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(SmsCaptureMessage.fromMap)
+          .where((m) => m.body.isNotEmpty)
+          .toList();
+    } on PlatformException {
+      return [];
+    } on MissingPluginException {
+      return [];
+    }
+  }
+
+  /// Deletes every captured message still waiting in the native queue. Used by
+  /// "Delete all data".
+  static Future<void> clearPending() async {
+    try {
+      await _channel.invokeMethod<void>('clearPendingSms');
+    } on PlatformException {
+      // Nothing more to do; the queue is capped natively.
+    } on MissingPluginException {
+      // Channel unavailable (tests, other platforms): nothing is queued.
+    }
+  }
   /// Removes the given message IDs from the native pending queue so they are
   /// not processed again on the next resume.
   ///

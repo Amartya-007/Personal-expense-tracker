@@ -1,15 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/recurring_payment_model.dart';
 import '../../data/repositories/recurring_payment_repository.dart';
+import '../../services/notifications/reminder_scheduler.dart';
 
 final recurringPaymentRepositoryProvider = Provider(
   (ref) => RecurringPaymentRepository(),
 );
 
-/// Active recurring rules whose [RecurringPaymentModel.nextDueDate] falls
-/// within `[startOfToday, startOfToday + days]` (inclusive of today and of the
-/// final day). Pure and widget-free so it can be unit-tested and reused by the
+/// Active recurring rules whose [RecurringPaymentModel.nextDueDate] is overdue
+/// or falls on or before `startOfToday + days` (inclusive of the final day).
+/// Overdue rules stay in the list until they are paid, skipped or deleted. Pure and widget-free so it can be unit-tested and reused by the
 /// composed Home-overview snapshot. [now] defaults to `DateTime.now()`.
 List<RecurringPaymentModel> dueWithinDaysList(
   List<RecurringPaymentModel> items, {
@@ -19,14 +22,7 @@ List<RecurringPaymentModel> dueWithinDaysList(
   final n = now ?? DateTime.now();
   final startOfToday = DateTime(n.year, n.month, n.day);
   final end = startOfToday.add(Duration(days: days));
-  return items
-      .where(
-        (r) =>
-            r.isActive &&
-            !r.nextDueDate.isBefore(startOfToday) &&
-            !r.nextDueDate.isAfter(end),
-      )
-      .toList();
+  return items.where((r) => r.isActive && !r.nextDueDate.isAfter(end)).toList();
 }
 
 /// Count of active recurring rules due within the next [days] days (see
@@ -51,6 +47,9 @@ class RecurringListNotifier
     try {
       final list = await _repository.getAllRecurringPayments();
       state = AsyncValue.data(list);
+      // Every create, Paid, Later, Skip, delete and app start loads through
+      // here, so the scheduled reminders always follow the rules.
+      unawaited(ReminderScheduler.sync(list));
     } catch (e, st) {
       state = AsyncValue.error(e, st);
     }

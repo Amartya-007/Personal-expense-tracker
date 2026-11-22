@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -13,7 +14,23 @@ import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
 
+/// A backup file that cannot be used. [message] is safe to show to the user.
+class BackupException implements Exception {
+  final String message;
+  const BackupException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 class BackupService {
+  /// Newest safety backups kept after a new one is made.
+  static const int safetyBackupsToKeep = 3;
+
+  /// Why the last call to [restoreFullBackupPackage] returned `false`, in words
+  /// for the user. `null` after a successful restore.
+  String? lastRestoreError;
+
   Future<Directory> _getDocsDirectory() async {
     try {
       return await getApplicationDocumentsDirectory();
@@ -22,16 +39,17 @@ class BackupService {
     }
   }
 
-  /// Computes SHA-256 hash of a file for integrity verification.
-  Future<String> _computeFileSha256(File file) async {
-    final bytes = await file.readAsBytes();
-    return sha256.convert(bytes).toString();
-  }
+  /// Computes SHA-256 hash of a file for integrity verification, streaming it
+  /// so a large database is never held in memory.
+  Future<String> _computeFileSha256(File file) async =>
+      (await sha256.bind(file.openRead()).first).toString();
 
   /// Creates a complete restorable snapshot archive containing SQLite database,
   /// receipt files, and manifest metadata.
   Future<File> createFullBackupPackage() async {
     AppLogger.info('Backup started', category: LogCategory.backup);
+    Directory? zipPrepDir;
+    File? zipFile;
     try {
       final docsDir = await _getDocsDirectory();
       final receiptsDir = Directory(p.join(docsDir.path, 'receipts'));
@@ -41,7 +59,7 @@ class BackupService {
         await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
       } catch (_) {}
 
-      final zipPrepDir = Directory(
+      zipPrepDir = Directory(
         p.join(
           docsDir.path,
           'zip_prep_${DateTime.now().millisecondsSinceEpoch}',
@@ -78,20 +96,22 @@ class BackupService {
             await db.rawQuery('SELECT COUNT(*) FROM categories'),
           ) ??
           0;
+      final dbVersion = Sqflite.firstIntValue(
+        await db.rawQuery('PRAGMA user_version'),
+      );
 
-      int receiptFileCount = 0;
-      if (await receiptsDir.exists()) {
-        receiptFileCount = await receiptsDir
-            .list(recursive: true)
-            .where((e) => e is File)
-            .length;
-      }
+      final receiptFiles = <File>[
+        if (await receiptsDir.exists())
+          ...await receiptsDir
+              .list(recursive: true)
+              .where((e) => e is File)
+              .cast<File>()
+              .toList(),
+      ];
 
-      final archive = Archive();
-
-      // 1. Add manifest
       final manifest = {
         'version': AppConstants.backupVersion,
+        'dbVersion': dbVersion,
         'createdAt': DateTime.now().toIso8601String(),
         'appName': AppConstants.appName,
         'dbChecksum': dbChecksum,
@@ -100,50 +120,41 @@ class BackupService {
           'accounts': accCount,
           'categories': catCount,
         },
-        'receiptCount': receiptFileCount,
+        'receiptCount': receiptFiles.length,
       };
-      final manifestBytes = utf8.encode(jsonEncode(manifest));
-      archive.addFile(
-        ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
-      );
-
-      // 2. Add DB
-      final dbBytes = await stagedDb.readAsBytes();
-      archive.addFile(
-        ArchiveFile(AppConstants.dbFileName, dbBytes.length, dbBytes),
-      );
-
-      // 3. Add receipts
-      if (await receiptsDir.exists()) {
-        await for (final entity in receiptsDir.list(recursive: true)) {
-          if (entity is File) {
-            final relPath = p.relative(entity.path, from: receiptsDir.path);
-            final bytes = await entity.readAsBytes();
-            archive.addFile(
-              ArchiveFile('receipts/$relPath', bytes.length, bytes),
-            );
-          }
-        }
-      }
-
-      final encoder = ZipEncoder();
-      final encoded = encoder.encode(archive);
 
       final backupFileName =
           'MyKhata_Backup_${DateTime.now().millisecondsSinceEpoch}.zip';
-      final zipPath = p.join(docsDir.path, backupFileName);
-      final zipFile = File(zipPath);
-      await zipFile.writeAsBytes(encoded);
+      zipFile = File(p.join(docsDir.path, backupFileName));
 
-      if (await zipPrepDir.exists()) await zipPrepDir.delete(recursive: true);
+      // Files are streamed from disk into the zip one at a time.
+      final encoder = ZipFileEncoder()..create(zipFile.path);
+      try {
+        encoder.addArchiveFile(
+          ArchiveFile.string(
+            AppConstants.backupManifestFileName,
+            jsonEncode(manifest),
+          ),
+        );
+        await encoder.addFile(stagedDb, AppConstants.dbFileName);
+        for (final receipt in receiptFiles) {
+          final rel = p.relative(receipt.path, from: receiptsDir.path);
+          await encoder.addFile(receipt, 'receipts/$rel');
+        }
+      } finally {
+        await encoder.close();
+      }
 
       await AppLogger.info(
         'Backup archive created',
         category: LogCategory.backup,
-        details: '$receiptFileCount receipts included',
+        details: '${receiptFiles.length} receipts included',
       );
       return zipFile;
     } catch (e, stack) {
+      try {
+        if (zipFile != null && await zipFile.exists()) await zipFile.delete();
+      } catch (_) {}
       await AppLogger.error(
         'Backup creation failed',
         error: e,
@@ -151,6 +162,125 @@ class BackupService {
         category: LogCategory.backup,
       );
       rethrow;
+    } finally {
+      try {
+        if (zipPrepDir != null && await zipPrepDir.exists()) {
+          await zipPrepDir.delete(recursive: true);
+        }
+      } catch (_) {}
+    }
+  }
+
+  /// Reduces an archive entry name to the name restore will use, or `null`
+  /// when restore ignores the entry. Throws [BackupException] for names that
+  /// could write outside the target folder (absolute paths, `..`).
+  static String? _safeEntryName(String raw) {
+    final name = raw.replaceAll('\\', '/');
+    final segments = name.split('/');
+    if (name.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(name) ||
+        segments.contains('..')) {
+      throw const BackupException(
+        'The backup contains an unsafe file path and was not restored.',
+      );
+    }
+    final normalized = p.posix.normalize(name);
+    if (normalized == AppConstants.backupManifestFileName ||
+        normalized == AppConstants.dbFileName) {
+      return normalized;
+    }
+    if (normalized.startsWith('receipts/') && normalized.length > 9) {
+      return normalized;
+    }
+    return null;
+  }
+
+  /// Streams the entries restore needs from [zipFile] into [destDir]. The
+  /// manifest and database are mandatory; receipts only when
+  /// [includeReceipts]. Anything else in the archive is ignored.
+  Future<void> _extractArchive(
+    File zipFile,
+    Directory destDir, {
+    required bool includeReceipts,
+  }) async {
+    final input = InputFileStream(zipFile.path);
+    try {
+      final Archive archive;
+      try {
+        archive = ZipDecoder().decodeStream(input);
+      } catch (_) {
+        throw const BackupException(
+          'The file is not a valid MyKhata backup (it may be damaged).',
+        );
+      }
+      for (final entry in archive) {
+        if (!entry.isFile) continue;
+        final name = _safeEntryName(entry.name);
+        if (name == null) continue;
+        if (!includeReceipts && name.startsWith('receipts/')) continue;
+
+        final target = p.join(destDir.path, name);
+        if (!p.isWithin(destDir.path, target)) {
+          throw const BackupException(
+            'The backup contains an unsafe file path and was not restored.',
+          );
+        }
+        await Directory(p.dirname(target)).create(recursive: true);
+        final out = OutputFileStream(target);
+        try {
+          entry.writeContent(out);
+        } finally {
+          await out.close();
+        }
+      }
+    } finally {
+      await input.close();
+    }
+    if (!await File(p.join(destDir.path, AppConstants.backupManifestFileName))
+            .exists() ||
+        !await File(p.join(destDir.path, AppConstants.dbFileName)).exists()) {
+      throw const BackupException(
+        'The backup is missing its manifest or database.',
+      );
+    }
+  }
+
+  /// Checks the manifest and that the extracted database matches the checksum
+  /// it records. The checksum is mandatory: a backup without one cannot be
+  /// proven intact.
+  Future<void> _validateManifest(Directory dir) async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(
+        await File(p.join(dir.path, AppConstants.backupManifestFileName))
+            .readAsString(),
+      );
+    } catch (_) {
+      throw const BackupException('The backup manifest is unreadable.');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const BackupException('The backup manifest is unreadable.');
+    }
+    final version = decoded['version'];
+    if (version == null || version.toString().isEmpty) {
+      throw const BackupException('The backup manifest has no version.');
+    }
+    if (decoded['appName'] != AppConstants.appName) {
+      throw const BackupException('This is not a MyKhata backup.');
+    }
+    final expected = decoded['dbChecksum'];
+    if (expected is! String || expected.isEmpty) {
+      throw const BackupException(
+        'The backup is incomplete or corrupted: it has no integrity checksum.',
+      );
+    }
+    final actual = await _computeFileSha256(
+      File(p.join(dir.path, AppConstants.dbFileName)),
+    );
+    if (actual != expected) {
+      throw const BackupException(
+        'The backup is incomplete or corrupted: its database failed the integrity check.',
+      );
     }
   }
 
@@ -158,30 +288,24 @@ class BackupService {
   /// manifest and the database, and the database must match the checksum
   /// recorded in the manifest. Throws if anything is wrong.
   Future<void> verifyBackupArchive(File zipFile) async {
-    final bytes = await zipFile.readAsBytes();
-    if (bytes.isEmpty) throw Exception('The backup file is empty.');
-
-    final archive = ZipDecoder().decodeBytes(bytes);
-    ArchiveFile? manifestEntry;
-    ArchiveFile? dbEntry;
-    for (final file in archive) {
-      if (!file.isFile) continue;
-      if (file.name == 'manifest.json') manifestEntry = file;
-      if (file.name == AppConstants.dbFileName) dbEntry = file;
+    if (!await zipFile.exists() || await zipFile.length() == 0) {
+      throw const BackupException('The backup file is empty.');
     }
-    if (manifestEntry == null || dbEntry == null) {
-      throw Exception('The backup is missing its manifest or database.');
-    }
-
-    final manifest = jsonDecode(
-      utf8.decode(manifestEntry.content as List<int>),
-    ) as Map<String, dynamic>;
-    final expectedChecksum = manifest['dbChecksum'] as String?;
-    if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
-      final actual = sha256.convert(dbEntry.content as List<int>).toString();
-      if (actual != expectedChecksum) {
-        throw Exception('The backup database failed its integrity check.');
-      }
+    final docsDir = await _getDocsDirectory();
+    final dir = Directory(
+      p.join(
+        docsDir.path,
+        'verify_temp_${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    await dir.create(recursive: true);
+    try {
+      await _extractArchive(zipFile, dir, includeReceipts: false);
+      await _validateManifest(dir);
+    } finally {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } catch (_) {}
     }
   }
 
@@ -204,6 +328,7 @@ class BackupService {
         dialogTitle: 'Save MyKhata backup',
         fileName: p.basename(zipFile.path),
         type: FileType.any,
+        // The save dialog needs the bytes in memory; this is the one read.
         bytes: await zipFile.readAsBytes(),
       );
 
@@ -246,19 +371,18 @@ class BackupService {
   /// operations. There is no dialog and no user step.
   ///
   /// Throws if the backup cannot be created or fails verification, so the
-  /// caller can abort instead of proceeding without a safety net. Safety
-  /// backups are never pruned automatically: after "delete all data" a newer
-  /// (empty) backup must not replace the only copy of the real data.
+  /// caller can abort instead of proceeding without a safety net. Afterwards
+  /// older safety backups are pruned by [pruneSafetyBackups], which always
+  /// keeps the newest [safetyBackupsToKeep].
   Future<File> createSafetyBackup() async {
     final created = await createFullBackupPackage();
+    File? target;
     try {
-      await verifyBackupArchive(created);
-
       final docsDir = await _getDocsDirectory();
       final dir = Directory(p.join(docsDir.path, 'safety_backups'));
       await dir.create(recursive: true);
 
-      final target = File(
+      target = File(
         p.join(
           dir.path,
           'MyKhata_PreDelete_${DateTime.now().millisecondsSinceEpoch}.zip',
@@ -268,20 +392,86 @@ class BackupService {
       if (!await target.exists() || await target.length() == 0) {
         throw Exception('The safety backup could not be stored.');
       }
+      // Verify the stored copy, not just the staging file.
+      await verifyBackupArchive(target);
 
       await created.delete();
       await AppLogger.info(
         'Created safety backup before a destructive operation',
         category: LogCategory.backup,
       );
+
+      try {
+        await pruneSafetyBackups();
+      } catch (e) {
+        // The new backup is safe; a pruning problem must not fail the caller.
+        await AppLogger.warning(
+          'Could not prune old safety backups',
+          category: LogCategory.backup,
+          error: e,
+        );
+      }
       return target;
     } catch (_) {
       // Leave nothing half-made behind.
-      try {
-        if (await created.exists()) await created.delete();
-      } catch (_) {}
+      for (final f in [created, target]) {
+        try {
+          if (f != null && await f.exists()) await f.delete();
+        } catch (_) {}
+      }
       rethrow;
     }
+  }
+
+  /// Deletes safety backups older than the newest [keep], but only when the
+  /// newest one verifies, so the latest valid backup is never the one
+  /// removed. A backup that fails verification is never deleted
+  /// automatically. Returns the file names removed.
+  Future<List<String>> pruneSafetyBackups({
+    int keep = safetyBackupsToKeep,
+  }) async {
+    final docsDir = await _getDocsDirectory();
+    final dir = Directory(p.join(docsDir.path, 'safety_backups'));
+    if (!await dir.exists()) return const [];
+
+    final zips = <(File, DateTime)>[];
+    await for (final e in dir.list()) {
+      if (e is File && e.path.toLowerCase().endsWith('.zip')) {
+        zips.add((e, (await e.stat()).modified));
+      }
+    }
+    if (zips.length <= keep) return const [];
+    zips.sort((a, b) {
+      final byTime = b.$2.compareTo(a.$2);
+      return byTime != 0 ? byTime : b.$1.path.compareTo(a.$1.path);
+    });
+
+    try {
+      await verifyBackupArchive(zips.first.$1);
+    } catch (e) {
+      await AppLogger.warning(
+        'Safety backup pruning skipped: newest backup did not verify',
+        category: LogCategory.backup,
+        error: e,
+      );
+      return const [];
+    }
+
+    final removed = <String>[];
+    for (final (file, _) in zips.skip(keep)) {
+      try {
+        await verifyBackupArchive(file);
+      } catch (_) {
+        continue; // unverifiable backups are left for the user to decide
+      }
+      await file.delete();
+      removed.add(p.basename(file.path));
+      await AppLogger.info(
+        'Pruned old safety backup ${p.basename(file.path)}',
+        category: LogCategory.backup,
+      );
+    }
+    return removed;
   }
 
   /// A readable location for the path returned by [exportBackupForUser].
@@ -292,9 +482,99 @@ class BackupService {
     return savedPath;
   }
 
+  /// Rejects a staged database that is from a newer app, or is not a MyKhata
+  /// database at all. Older schema versions are accepted: reopening them runs
+  /// the normal migration.
+  Future<void> _checkStagedDatabase(File stagedDbFile) async {
+    Database? testDb;
+    try {
+      testDb = await openDatabase(stagedDbFile.path, readOnly: true);
+      final check = await testDb.rawQuery('PRAGMA quick_check');
+      if (check.isEmpty || check.first.values.first != 'ok') {
+        throw const BackupException(
+          'The backup database failed its integrity check.',
+        );
+      }
+      final version =
+          Sqflite.firstIntValue(await testDb.rawQuery('PRAGMA user_version')) ??
+          0;
+      if (version > DatabaseHelper.schemaVersion) {
+        throw const BackupException(
+          'This backup was made by a newer version of MyKhata. Update the app to restore it. Your data was not changed.',
+        );
+      }
+      final tables = (await testDb.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('transactions', 'accounts')",
+      )).length;
+      if (tables != 2) {
+        throw const BackupException('This is not a MyKhata database.');
+      }
+    } on BackupException {
+      rethrow;
+    } catch (_) {
+      throw const BackupException(
+        'The backup database could not be read (it may be damaged).',
+      );
+    } finally {
+      if (testDb != null && testDb.isOpen) await testDb.close();
+    }
+  }
+
+  /// Alert markers are keyed by budget id and period. After a restore they
+  /// could match different budgets, so they are cleared.
+  Future<void> _clearBudgetAlertMarkers() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys().where(
+        (k) => k.startsWith('budget_alert_'),
+      )) {
+        await prefs.remove(key);
+      }
+    } catch (e) {
+      await AppLogger.warning(
+        'Could not clear budget alert markers after restore',
+        category: LogCategory.restore,
+        error: e,
+      );
+    }
+  }
+
+  /// Replaces the database file at [activeDbPath] with [source], removing the
+  /// old WAL/SHM sidecars so they cannot be replayed onto the new file.
+  Future<void> _replaceDatabaseFile(String activeDbPath, File source) async {
+    await DatabaseHelper.instance.close();
+    try {
+      await databaseFactory.deleteDatabase(activeDbPath);
+    } catch (_) {}
+
+    for (final sidecar in ['$activeDbPath-wal', '$activeDbPath-shm']) {
+      final f = File(sidecar);
+      if (await f.exists()) {
+        try {
+          await f.delete();
+        } catch (_) {
+          await f.writeAsBytes([], flush: true);
+        }
+      }
+    }
+
+    final activeFile = File(activeDbPath);
+    try {
+      if (await activeFile.exists()) await activeFile.delete();
+      await source.copy(activeDbPath);
+    } catch (_) {
+      await activeFile.writeAsBytes(await source.readAsBytes(), flush: true);
+    }
+  }
+
   /// Restores a full backup with 5-stage safety, integrity validation, and automatic rollback.
+  ///
+  /// Returns `false` when the backup is rejected or the restore fails and the
+  /// previous data was put back; [lastRestoreError] then says why.
   Future<bool> restoreFullBackupPackage(File zipFile) async {
     AppLogger.info('Restore started', category: LogCategory.restore);
+    lastRestoreError = null;
     final docsDir = await _getDocsDirectory();
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final tempDir = Directory(p.join(docsDir.path, 'restore_temp_$timestamp'));
@@ -306,85 +586,18 @@ class BackupService {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
       await tempDir.create(recursive: true);
 
-      // Stage 1: Extract zip archive to tempDir
-      final bytes = await zipFile.readAsBytes();
-      if (bytes.isEmpty) {
-        await AppLogger.warning(
-          'Restore rejected: Backup archive is empty.',
-          category: LogCategory.restore,
-        );
-        return false;
+      // Stage 1: Extract the needed entries to tempDir (names are checked)
+      if (!await zipFile.exists() || await zipFile.length() == 0) {
+        throw const BackupException('The backup file is empty.');
       }
-
-      final archive = ZipDecoder().decodeBytes(bytes);
-      for (final file in archive) {
-        if (file.isFile) {
-          final data = file.content as List<int>;
-          final baseName = file.name;
-          final outFile = File(p.join(tempDir.path, baseName));
-          await outFile.parent.create(recursive: true);
-          await outFile.writeAsBytes(data);
-        }
-      }
+      await _extractArchive(zipFile, tempDir, includeReceipts: true);
 
       // Stage 2: Validate manifest and staged DB checksum
-      final manifestFile = File(p.join(tempDir.path, 'manifest.json'));
-      if (!await manifestFile.exists()) {
-        await AppLogger.warning(
-          'Restore rejected: manifest.json missing in backup archive.',
-          category: LogCategory.restore,
-        );
-        return false;
-      }
-
-      final manifestStr = await manifestFile.readAsString();
-      final Map<String, dynamic> manifest = jsonDecode(manifestStr);
-
+      await _validateManifest(tempDir);
       final stagedDbFile = File(p.join(tempDir.path, AppConstants.dbFileName));
-      if (!await stagedDbFile.exists()) {
-        await AppLogger.warning(
-          'Restore rejected: ${AppConstants.dbFileName} missing in backup package.',
-          category: LogCategory.restore,
-        );
-        return false;
-      }
 
-      final expectedChecksum = manifest['dbChecksum'] as String?;
-      if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
-        final actualChecksum = await _computeFileSha256(stagedDbFile);
-        if (actualChecksum != expectedChecksum) {
-          await AppLogger.warning(
-            'Restore rejected: database checksum mismatch',
-            category: LogCategory.restore,
-          );
-          return false;
-        }
-      }
-
-      // Stage 3: Validate staged DB with PRAGMA quick_check
-      Database? testDb;
-      try {
-        testDb = await openDatabase(stagedDbFile.path, readOnly: true);
-        final checkRes = await testDb.rawQuery('PRAGMA quick_check');
-        if (checkRes.isEmpty || checkRes.first.values.first != 'ok') {
-          await testDb.close();
-          await AppLogger.warning(
-            'Restore rejected: SQLite PRAGMA quick_check failed.',
-            category: LogCategory.restore,
-          );
-          return false;
-        }
-        await testDb.close();
-        testDb = null;
-      } catch (e) {
-        if (testDb != null && testDb.isOpen) await testDb.close();
-        await AppLogger.warning(
-          'Restore rejected: staged database integrity check failed',
-          category: LogCategory.restore,
-          error: e,
-        );
-        return false;
-      }
+      // Stage 3: Validate staged DB (integrity, schema version, tables)
+      await _checkStagedDatabase(stagedDbFile);
 
       // Stage 4: Create safety backup of current active database & receipts
       if (await safetyDir.exists()) await safetyDir.delete(recursive: true);
@@ -422,71 +635,50 @@ class BackupService {
           }
         }
 
-        // Stage 5: Replace active database
-        // Close DatabaseHelper connection and sqflite factory handle
-        await DatabaseHelper.instance.close();
-        try {
-          await databaseFactory.deleteDatabase(activeDbPath);
-        } catch (_) {}
+        // Stage 5: Replace active database. Nothing else may use the database
+        // while the file is swapped.
+        await DatabaseHelper.instance.runMaintenance(() async {
+          await _replaceDatabaseFile(activeDbPath, stagedDbFile);
 
-        // Remove/truncate active WAL and SHM sidecars
-        final walFile = File('$activeDbPath-wal');
-        final shmFile = File('$activeDbPath-shm');
-        if (await walFile.exists()) {
-          try {
-            await walFile.delete();
-          } catch (_) {
-            await walFile.writeAsBytes([], flush: true);
-          }
-        }
-        if (await shmFile.exists()) {
-          try {
-            await shmFile.delete();
-          } catch (_) {
-            await shmFile.writeAsBytes([], flush: true);
-          }
-        }
-
-        // Replace database file on disk
-        final activeFile = File(activeDbPath);
-        try {
-          if (await activeFile.exists()) {
-            await activeFile.delete();
-          }
-          await stagedDbFile.copy(activeDbPath);
-        } catch (_) {
-          await activeFile.writeAsBytes(
-            await stagedDbFile.readAsBytes(),
-            flush: true,
-          );
-        }
-
-        // Replace receipts
-        final stagedReceipts = Directory(p.join(tempDir.path, 'receipts'));
-        if (await stagedReceipts.exists()) {
-          if (!await activeReceiptsDir.exists()) {
-            await activeReceiptsDir.create(recursive: true);
-          }
-          await for (final entity in stagedReceipts.list(recursive: true)) {
-            if (entity is File) {
-              final relativePath = p.relative(
-                entity.path,
-                from: stagedReceipts.path,
-              );
-              final targetPath = p.join(activeReceiptsDir.path, relativePath);
-              final targetFile = File(targetPath);
-              await targetFile.parent.create(recursive: true);
-              await entity.copy(targetPath);
+          // Replace receipts
+          final stagedReceipts = Directory(p.join(tempDir.path, 'receipts'));
+          if (await stagedReceipts.exists()) {
+            if (!await activeReceiptsDir.exists()) {
+              await activeReceiptsDir.create(recursive: true);
+            }
+            await for (final entity in stagedReceipts.list(recursive: true)) {
+              if (entity is File) {
+                final relativePath = p.relative(
+                  entity.path,
+                  from: stagedReceipts.path,
+                );
+                final targetPath = p.join(activeReceiptsDir.path, relativePath);
+                final targetFile = File(targetPath);
+                await targetFile.parent.create(recursive: true);
+                await entity.copy(targetPath);
+              }
             }
           }
-        }
 
-        // Reopen database and verify restored database works
-        final restoredDb = await DatabaseHelper.instance.database;
-        final checkRes = await restoredDb.rawQuery('PRAGMA quick_check');
-        if (checkRes.isEmpty || checkRes.first.values.first != 'ok') {
-          throw Exception('Restored database failed quick_check verification');
-        }
+          // Reopen (older schemas migrate here) and verify the result. The
+          // safety copy stays until every check below passes.
+          final restoredDb = await DatabaseHelper.instance.database;
+          final quick = await restoredDb.rawQuery('PRAGMA quick_check');
+          if (quick.isEmpty || quick.first.values.first != 'ok') {
+            throw Exception(
+              'Restored database failed quick_check verification',
+            );
+          }
+          final fkViolations = await restoredDb.rawQuery(
+            'PRAGMA foreign_key_check',
+          );
+          if (fkViolations.isNotEmpty) {
+            throw Exception(
+              'Restored database failed foreign_key_check verification',
+            );
+          }
+        });
+        await _clearBudgetAlertMarkers();
       }
 
       await AppLogger.info(
@@ -494,7 +686,16 @@ class BackupService {
         category: LogCategory.restore,
       );
       return true;
+    } on BackupException catch (e) {
+      // Rejected before anything was replaced.
+      lastRestoreError = e.message;
+      await AppLogger.warning(
+        'Restore rejected: ${e.message}',
+        category: LogCategory.restore,
+      );
+      return false;
     } catch (e, stack) {
+      lastRestoreError = 'The restore failed and your previous data was kept.';
       await AppLogger.error(
         'Backup restore failed, attempting rollback',
         error: e,
@@ -512,42 +713,13 @@ class BackupService {
             p.join(docsDir.path, AppConstants.dbFileName);
 
         if (await safetyDbFile.exists() && activeDbPath != ':memory:') {
-          await DatabaseHelper.instance.close();
-          try {
-            await databaseFactory.deleteDatabase(activeDbPath);
-          } catch (_) {}
-
-          final walFile = File('$activeDbPath-wal');
-          final shmFile = File('$activeDbPath-shm');
-          if (await walFile.exists()) {
-            try {
-              await walFile.delete();
-            } catch (_) {
-              await walFile.writeAsBytes([], flush: true);
-            }
-          }
-          if (await shmFile.exists()) {
-            try {
-              await shmFile.delete();
-            } catch (_) {
-              await shmFile.writeAsBytes([], flush: true);
-            }
-          }
-
-          final activeFile = File(activeDbPath);
-          try {
-            if (await activeFile.exists()) await activeFile.delete();
-            await safetyDbFile.copy(activeDbPath);
-          } catch (_) {
-            await activeFile.writeAsBytes(
-              await safetyDbFile.readAsBytes(),
-              flush: true,
-            );
-          }
-
-          await DatabaseHelper.instance.database;
+          await DatabaseHelper.instance.runMaintenance(() async {
+            await _replaceDatabaseFile(activeDbPath, safetyDbFile);
+            await DatabaseHelper.instance.database;
+          });
         }
       } catch (rollbackErr) {
+        lastRestoreError = 'The restore failed and your previous data could not be put back automatically.';
         await AppLogger.error(
           'Rollback failed',
           error: rollbackErr,

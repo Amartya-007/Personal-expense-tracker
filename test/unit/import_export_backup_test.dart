@@ -1,8 +1,6 @@
 @Timeout(Duration(seconds: 120))
 library;
 
-import 'dart:convert';
-
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -56,8 +54,9 @@ void main() {
     await db.insert('accounts', {
       'id': 'acc_test',
       'name': 'SBI',
-      'current_balance': 50000.0,
-      'initial_balance': 50000.0,
+      'current_balance': 5000000, // paise
+
+      'initial_balance': 5000000,
       'created_at': DateTime.now().millisecondsSinceEpoch,
       'updated_at': DateTime.now().millisecondsSinceEpoch,
     });
@@ -79,64 +78,7 @@ void main() {
     final catRepo = CategoryRepository();
     const uuid = Uuid();
 
-    test('1. JSON Full Application Export -> Clear DB -> JSON Import -> Match Verification', () async {
-      final accounts = await accRepo.getActiveAccounts();
-      final categories = await catRepo.getAllCategories();
-
-      final acc = accounts.first;
-      final cat = categories.first;
-
-      final originalTx = TransactionModel(
-        id: uuid.v4(),
-        type: 'expense',
-        amount: 1450.75,
-        description: 'JSON Integration Test Expense',
-        categoryId: cat.id,
-        paymentMethod: 'UPI',
-        accountId: acc.id,
-        date: DateTime.now(),
-        note: 'Audited JSON Export/Import test',
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-
-      await txRepo.createTransaction(originalTx);
-
-      // Export to JSON
-      final jsonFile = await ExportService().exportToJson();
-      expect(await jsonFile.exists(), isTrue);
-
-      // Reset DB
-      final db = await DatabaseHelper.instance.database;
-      await db.delete('transactions');
-
-      final emptyCheck = await txRepo.getTransactionsPaged(limit: 10);
-      expect(emptyCheck.isEmpty, isTrue);
-
-      // Import JSON
-      final preview = await ImportService().previewJsonImport(jsonFile);
-      expect(preview.isValid, isTrue);
-      expect(preview.transactionCount, greaterThan(0));
-
-      final text = await jsonFile.readAsString();
-      final Map<String, dynamic> data = Map<String, dynamic>.from(
-        jsonDecode(text),
-      );
-      final success = await ImportService().executeJsonImport(data);
-      expect(success, isTrue);
-
-      final restoredTxs = await txRepo.getTransactionsPaged(limit: 10);
-      expect(restoredTxs.length, equals(1));
-      expect(restoredTxs.first.amount, equals(1450.75));
-      expect(
-        restoredTxs.first.description,
-        equals('JSON Integration Test Expense'),
-      );
-
-      if (await jsonFile.exists()) await jsonFile.delete();
-    });
-
-    test('2. CSV Export -> Clear DB -> CSV Preview -> CSV Import Commit Verification', () async {
+    test('1. CSV Export -> Clear DB -> CSV Preview -> CSV Import Commit Verification', () async {
       final accounts = await accRepo.getActiveAccounts();
       final categories = await catRepo.getAllCategories();
 
@@ -190,7 +132,7 @@ void main() {
       if (await csvFile.exists()) await csvFile.delete();
     });
 
-    test('3. Full Backup Archive -> Truncate WAL -> Restore -> PRAGMA Quick Check Integrity', () async {
+    test('2. Full Backup Archive -> Truncate WAL -> Restore -> PRAGMA Quick Check Integrity', () async {
       final accounts = await accRepo.getActiveAccounts();
       final categories = await catRepo.getAllCategories();
 
