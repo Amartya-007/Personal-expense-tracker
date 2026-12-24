@@ -1,56 +1,79 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/navigation/app_routes.dart';
+import '../../../core/theme/app_palette.dart';
 import '../../providers/receipt_providers.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/fade_slide_in.dart';
+import '../../widgets/receipt_image.dart';
+import '../../widgets/receipt_viewer.dart';
 
 class ReceiptGalleryScreen extends ConsumerWidget {
   const ReceiptGalleryScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
     final receiptsAsync = ref.watch(receiptGalleryProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Receipt Gallery'),
-      ),
+      appBar: AppBar(title: const Text('Receipts')),
       body: receiptsAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (err, _) => EmptyState(
+          emoji: '⚠️',
+          title: 'Could not load receipts',
+          message: '$err',
+        ),
         data: (receipts) {
           if (receipts.isEmpty) {
-            return const Center(child: Text('No receipt images captured yet.'));
+            return const EmptyState(
+              emoji: '🧾',
+              title: 'No receipts yet',
+              message:
+                  'Attach a photo to an expense and it will show up here.',
+            );
           }
           return GridView.builder(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.fromLTRB(
+              18,
+              8,
+              18,
+              MediaQuery.of(context).padding.bottom + 24,
+            ),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
             ),
             itemCount: receipts.length,
             itemBuilder: (context, index) {
               final r = receipts[index];
-              return GestureDetector(
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (_) => Dialog(
-                      child: Image.file(File(r.filePath)),
+              return FadeSlideIn(
+                index: index,
+                offsetY: 12,
+                child: GestureDetector(
+                  onTap: () => AppRoutes.push(context, ReceiptViewer(receipt: r)),
+                  child: Hero(
+                    tag: 'receipt-${r.id}',
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        color: p.surface2,
+                        // A missing/corrupt thumbnail shows an icon, not an error.
+                        child: ReceiptImage(
+                          storedPath: r.thumbnailPath,
+                          decodeWidth: 160,
+                        ),
+                      ),
                     ),
-                  );
-                },
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.file(
-                    File(r.thumbnailPath),
-                    fit: BoxFit.cover,
                   ),
                 ),
               );
             },
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: Text('Error: $err')),
       ),
     );
   }

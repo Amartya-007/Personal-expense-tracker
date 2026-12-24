@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class SmsReviewModel {
   final String id;
   final String rawSms;
@@ -81,7 +83,7 @@ class SmsReviewModel {
       'id': id,
       'raw_sms': rawSms,
       'sender': sender,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'direction': direction,
       'merchant': merchant,
       'bank_name': bankName,
@@ -102,7 +104,7 @@ class SmsReviewModel {
       id: map['id'] as String,
       rawSms: map['raw_sms'] as String,
       sender: map['sender'] as String,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       direction: map['direction'] as String,
       merchant: map['merchant'] as String?,
       bankName: map['bank_name'] as String?,

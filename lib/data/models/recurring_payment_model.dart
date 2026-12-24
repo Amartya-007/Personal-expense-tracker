@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class RecurringPaymentModel {
   final String id;
   final String name;
@@ -29,11 +31,37 @@ class RecurringPaymentModel {
     required this.createdAt,
   });
 
+  RecurringPaymentModel copyWith({
+    String? name,
+    double? amount,
+    String? categoryId,
+    String? accountId,
+    String? frequency,
+    DateTime? nextDueDate,
+    bool? isActive,
+  }) {
+    return RecurringPaymentModel(
+      id: id,
+      name: name ?? this.name,
+      amount: amount ?? this.amount,
+      categoryId: categoryId ?? this.categoryId,
+      categoryName: categoryName,
+      accountId: accountId ?? this.accountId,
+      accountName: accountName,
+      paymentMethod: paymentMethod,
+      frequency: frequency ?? this.frequency,
+      nextDueDate: nextDueDate ?? this.nextDueDate,
+      isActive: isActive ?? this.isActive,
+      note: note,
+      createdAt: createdAt,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'name': name,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'category_id': categoryId,
       'account_id': accountId,
       'payment_method': paymentMethod,
@@ -49,7 +77,7 @@ class RecurringPaymentModel {
     return RecurringPaymentModel(
       id: map['id'] as String,
       name: map['name'] as String,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       categoryId: map['category_id'] as String,
       categoryName: map['category_name'] as String?,
       accountId: map['account_id'] as String,

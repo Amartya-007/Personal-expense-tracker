@@ -1,9 +1,12 @@
+import '../../core/utils/money.dart';
+
 class AccountModel {
   final String id;
   final String name;
   final double currentBalance;
   final double initialBalance;
   final bool isActive;
+  final bool isPrimary;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -13,6 +16,7 @@ class AccountModel {
     required this.currentBalance,
     required this.initialBalance,
     this.isActive = true,
+    this.isPrimary = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -23,6 +27,7 @@ class AccountModel {
     double? currentBalance,
     double? initialBalance,
     bool? isActive,
+    bool? isPrimary,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -32,6 +37,7 @@ class AccountModel {
       currentBalance: currentBalance ?? this.currentBalance,
       initialBalance: initialBalance ?? this.initialBalance,
       isActive: isActive ?? this.isActive,
+      isPrimary: isPrimary ?? this.isPrimary,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -41,9 +47,10 @@ class AccountModel {
     return {
       'id': id,
       'name': name,
-      'current_balance': currentBalance,
-      'initial_balance': initialBalance,
+      'current_balance': Money.toPaise(currentBalance),
+      'initial_balance': Money.toPaise(initialBalance),
       'is_active': isActive ? 1 : 0,
+      'is_primary': isPrimary ? 1 : 0,
       'created_at': createdAt.millisecondsSinceEpoch,
       'updated_at': updatedAt.millisecondsSinceEpoch,
     };
@@ -53,9 +60,10 @@ class AccountModel {
     return AccountModel(
       id: map['id'] as String,
       name: map['name'] as String,
-      currentBalance: (map['current_balance'] as num).toDouble(),
-      initialBalance: (map['initial_balance'] as num).toDouble(),
+      currentBalance: Money.fromPaise((map['current_balance'] as num).round()),
+      initialBalance: Money.fromPaise((map['initial_balance'] as num).round()),
       isActive: ((map['is_active'] as int?) ?? 1) == 1,
+      isPrimary: ((map['is_primary'] as int?) ?? 0) == 1,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         (map['created_at'] as num).toInt(),
       ),

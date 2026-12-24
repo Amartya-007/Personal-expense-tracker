@@ -1,25 +1,35 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/security/auth_service.dart';
+import 'settings_providers.dart';
 
-final authServiceProvider = Provider((ref) => AuthService());
+final authServiceProvider = Provider(
+  (ref) => AuthService(prefs: ref.watch(sharedPreferencesProvider)),
+);
 
 class AuthState {
   final bool isUnlocked;
   final bool isBiometricsEnabled;
 
+  /// False until the stored biometric setting has been read. While false the
+  /// UI shows a neutral splash instead of briefly flashing private content.
+  final bool isReady;
+
   AuthState({
     required this.isUnlocked,
     required this.isBiometricsEnabled,
+    this.isReady = true,
   });
 
   AuthState copyWith({
     bool? isUnlocked,
     bool? isBiometricsEnabled,
+    bool? isReady,
   }) {
     return AuthState(
       isUnlocked: isUnlocked ?? this.isUnlocked,
       isBiometricsEnabled: isBiometricsEnabled ?? this.isBiometricsEnabled,
+      isReady: isReady ?? this.isReady,
     );
   }
 }
@@ -29,16 +39,48 @@ class AuthNotifier extends StateNotifier<AuthState> {
   bool _isAuthenticating = false;
 
   AuthNotifier(this._authService)
-      : super(AuthState(isUnlocked: true, isBiometricsEnabled: false)) {
-    _init();
+      : super(
+          _initialState(_authService.cachedBiometricsEnabled),
+        ) {
+    final cached = _authService.cachedBiometricsEnabled;
+    if (cached == null) {
+      _init();
+    } else if (cached) {
+      // Trigger prompt right after mount without blocking first frame.
+      Future.microtask(authenticate);
+    }
+  }
+
+  static AuthState _initialState(bool? cachedBiometrics) {
+    if (cachedBiometrics == null) {
+      return AuthState(
+        isUnlocked: false,
+        isBiometricsEnabled: false,
+        isReady: false,
+      );
+    }
+    return AuthState(
+      isUnlocked: !cachedBiometrics,
+      isBiometricsEnabled: cachedBiometrics,
+      isReady: true,
+    );
   }
 
   Future<void> _init() async {
-    final enabled = await _authService.isBiometricsEnabled();
+    bool enabled = false;
+    try {
+      enabled = await _authService.isBiometricsEnabled();
+    } catch (_) {
+      // If the setting cannot be read, behave as before: open the app.
+      enabled = false;
+    }
+    if (!mounted) return;
+
     if (enabled) {
       state = state.copyWith(
         isBiometricsEnabled: true,
         isUnlocked: false,
+        isReady: true,
       );
       // Immediately trigger biometric prompt on cold startup
       authenticate();
@@ -46,6 +88,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         isBiometricsEnabled: false,
         isUnlocked: true,
+        isReady: true,
       );
     }
   }

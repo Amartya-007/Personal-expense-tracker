@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class BudgetModel {
   final String id;
   final String categoryId;
@@ -29,6 +31,13 @@ class BudgetModel {
       (amount - spentAmount).clamp(0.0, double.infinity);
   double get percentage =>
       amount > 0 ? (spentAmount / amount).clamp(0.0, 1.0) : 0.0;
+
+  /// Unclamped spent / limit (1.3 means 130% of the limit).
+  double get usedRatio => amount > 0 ? spentAmount / amount : 0.0;
+
+  /// How far past the limit spending is (0 when within budget).
+  double get overAmount =>
+      (spentAmount - amount).clamp(0.0, double.infinity);
 
   BudgetModel copyWith({
     String? id,
@@ -63,7 +72,7 @@ class BudgetModel {
       'id': id,
       'category_id': categoryId,
       'period': period,
-      'amount': amount,
+      'amount': Money.toPaise(amount),
       'start_date': startDate.millisecondsSinceEpoch,
       'end_date': endDate.millisecondsSinceEpoch,
       'created_at': createdAt.millisecondsSinceEpoch,
@@ -83,7 +92,7 @@ class BudgetModel {
           ? map['category_color'] as int
           : null,
       period: map['period'] as String,
-      amount: (map['amount'] as num).toDouble(),
+      amount: Money.fromPaise((map['amount'] as num).round()),
       spentAmount: spentAmount,
       startDate: DateTime.fromMillisecondsSinceEpoch(
         (map['start_date'] as num).toInt(),

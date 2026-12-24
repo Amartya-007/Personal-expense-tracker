@@ -1,3 +1,5 @@
+import '../../core/utils/money.dart';
+
 class BalanceAdjustmentModel {
   final String id;
   final String accountId;
@@ -21,9 +23,9 @@ class BalanceAdjustmentModel {
     return {
       'id': id,
       'account_id': accountId,
-      'previous_balance': previousBalance,
-      'new_balance': newBalance,
-      'adjustment_amount': adjustmentAmount,
+      'previous_balance': Money.toPaise(previousBalance),
+      'new_balance': Money.toPaise(newBalance),
+      'adjustment_amount': Money.toPaise(adjustmentAmount),
       'reason': reason,
       'created_at': createdAt.millisecondsSinceEpoch,
     };
@@ -33,9 +35,9 @@ class BalanceAdjustmentModel {
     return BalanceAdjustmentModel(
       id: map['id'] as String,
       accountId: map['account_id'] as String,
-      previousBalance: (map['previous_balance'] as num).toDouble(),
-      newBalance: (map['new_balance'] as num).toDouble(),
-      adjustmentAmount: (map['adjustment_amount'] as num).toDouble(),
+      previousBalance: Money.fromPaise((map['previous_balance'] as num).round()),
+      newBalance: Money.fromPaise((map['new_balance'] as num).round()),
+      adjustmentAmount: Money.fromPaise((map['adjustment_amount'] as num).round()),
       reason: map['reason'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         (map['created_at'] as num).toInt(),

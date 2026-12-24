@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logging/app_logger.dart';
+import '../../core/logging/log_category.dart';
 import '../../data/models/account_model.dart';
 import '../../data/repositories/account_repository.dart';
 
@@ -15,7 +16,8 @@ class AccountListNotifier
   }
 
   Future<void> loadAccounts() async {
-    state = const AsyncValue.loading();
+    // Keep showing existing data while reloading so lists don't blink.
+    if (!state.hasValue) state = const AsyncValue.loading();
     try {
       final accounts = await _repository.getActiveAccounts();
       state = AsyncValue.data(accounts);
@@ -31,7 +33,12 @@ class AccountListNotifier
       await _repository.createAccount(account);
       await loadAccounts();
     } catch (e, st) {
-      await AppLogger.e('createAccount failed', error: e, stackTrace: st);
+      await AppLogger.error(
+        'createAccount failed',
+        error: e,
+        stackTrace: st,
+        category: LogCategory.settings,
+      );
       rethrow;
     }
   }
@@ -49,10 +56,42 @@ class AccountListNotifier
       );
       await loadAccounts();
     } catch (e, st) {
-      await AppLogger.e(
+      await AppLogger.error(
         'updateAccountBalanceDirect failed',
         error: e,
         stackTrace: st,
+        category: LogCategory.settings,
+      );
+      rethrow;
+    }
+  }
+
+  /// Makes [accountId] the primary account (any previous primary is cleared).
+  Future<void> setPrimaryAccount(String accountId) async {
+    try {
+      await _repository.setPrimaryAccount(accountId);
+      await loadAccounts();
+    } catch (e, st) {
+      await AppLogger.error(
+        'setPrimaryAccount failed',
+        error: e,
+        stackTrace: st,
+        category: LogCategory.settings,
+      );
+      rethrow;
+    }
+  }
+
+  Future<void> clearPrimaryAccount() async {
+    try {
+      await _repository.clearPrimaryAccount();
+      await loadAccounts();
+    } catch (e, st) {
+      await AppLogger.error(
+        'clearPrimaryAccount failed',
+        error: e,
+        stackTrace: st,
+        category: LogCategory.settings,
       );
       rethrow;
     }
@@ -63,7 +102,12 @@ class AccountListNotifier
       await _repository.deleteAccount(accountId);
       await loadAccounts();
     } catch (e, st) {
-      await AppLogger.e('deleteAccount failed', error: e, stackTrace: st);
+      await AppLogger.error(
+        'deleteAccount failed',
+        error: e,
+        stackTrace: st,
+        category: LogCategory.settings,
+      );
       rethrow;
     }
   }

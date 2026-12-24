@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/rust/target/
+/.tools/
 
 # Symbolication related
 app.*.symbols
@@ -46,3 +48,19 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Agent tooling artifacts (skills, workflow task state) — not product code
+.agents/
+skills-lock.json
+.superpowers/
+.vscode/
+devtools_options.yaml
+
+# Local command/test transcripts
+test_output.txt
+out_*.txt
+
+# Release signing secrets, anywhere in the repo (android/.gitignore covers android/)
+key.properties
+*.jks
+*.keystore
