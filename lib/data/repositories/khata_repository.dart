@@ -9,6 +9,29 @@ import '../models/balance_adjustment_model.dart';
 import '../models/khata_entry_model.dart';
 import '../models/khata_person_model.dart';
 
+class KhataPersonUsage {
+  final int entries;
+  final int splits;
+  final int groups;
+
+  const KhataPersonUsage({
+    required this.entries,
+    required this.splits,
+    required this.groups,
+  });
+
+  bool get hasHistory => entries > 0 || splits > 0;
+
+  String get summary {
+    final parts = <String>[
+      if (entries > 0) '$entries ledger entr${entries == 1 ? 'y' : 'ies'}',
+      if (splits > 0) '$splits split expense${splits == 1 ? '' : 's'}',
+      if (groups > 0) '$groups active group${groups == 1 ? '' : 's'}',
+    ];
+    return parts.join(', ');
+  }
+}
+
 class KhataSummary {
   final double totalReceivable; // "You'll Get"
   final double totalPayable; // "You'll Give"
@@ -223,6 +246,47 @@ class KhataRepository {
       where: 'id = ?',
       whereArgs: [person.id],
     );
+  }
+
+  /// Counts ledger entries, split participations, and active group memberships
+  /// referencing [personId] so removal can safely preserve financial history.
+  Future<KhataPersonUsage> getPersonUsage(String personId) async {
+    final db = await _dbHelper.database;
+    final entries =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM khata_entries WHERE person_id = ?',
+            [personId],
+          ),
+        ) ??
+        0;
+    final splits =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            '''
+            SELECT COUNT(DISTINCT s.id)
+            FROM expense_splits s
+            LEFT JOIN split_participants sp ON s.id = sp.split_id
+            WHERE s.payer_person_id = ? OR sp.person_id = ?
+            ''',
+            [personId, personId],
+          ),
+        ) ??
+        0;
+    final groups =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            '''
+            SELECT COUNT(*)
+            FROM group_members m
+            JOIN expense_groups g ON m.group_id = g.id
+            WHERE m.person_id = ? AND g.is_archived = 0
+            ''',
+            [personId],
+          ),
+        ) ??
+        0;
+    return KhataPersonUsage(entries: entries, splits: splits, groups: groups);
   }
 
   /// Archives or unarchives a person.

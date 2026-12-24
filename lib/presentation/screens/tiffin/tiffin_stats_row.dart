@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_palette.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_text.dart';
 import '../../../domain/tiffin/month_view.dart';
-import '../../widgets/app_card.dart';
+import '../../../domain/tiffin/tiffin_types.dart';
+import 'tiffin_design.dart';
 
-/// Clean statistics cards for the displayed month: scheduled, taken, skipped,
-/// pending, consumption percent and remaining balance.
+/// Month overview: one headline figure, one proportion bar and a legend.
+/// Replaces the former grid of six equal metric cards.
 class TiffinStatsRow extends StatelessWidget {
   const TiffinStatsRow({
     super.key,
@@ -16,76 +15,184 @@ class TiffinStatsRow extends StatelessWidget {
   });
 
   final MonthStats stats;
-
-  /// Remaining balance of the period; negative shows as "over by N".
   final int remaining;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final cards = <(String, String, Color, IconData)>[
-      ('Scheduled', '${stats.scheduled}', p.ink, Icons.calendar_today_rounded),
-      ('Taken', '${stats.taken}', p.income, Icons.check_circle_rounded),
-      ('Skipped', '${stats.skipped}', p.secondary, Icons.skip_next_rounded),
-      ('Pending', '${stats.pending}', p.muted, Icons.schedule_rounded),
-      ('Consumed', '${stats.percent}%', p.primary, Icons.pie_chart_rounded),
-      (
-        'Remaining',
-        remaining < 0 ? 'over by ${-remaining}' : '$remaining',
-        remaining < 0 ? p.expense : p.ink,
-        Icons.account_balance_wallet_rounded,
-      ),
-    ];
+    final st = stats;
 
-    return LayoutBuilder(
-      builder: (context, c) {
-        const gap = AppSpacing.sm;
-        final cols = c.maxWidth >= 500 ? 6 : 3;
-        final w = (c.maxWidth - gap * (cols - 1)) / cols;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
+    return Semantics(
+      container: true,
+      label:
+          '${st.percent} percent of ${st.scheduled} scheduled meals taken. '
+          '${st.taken} taken, ${st.skipped} skipped, ${st.pending} pending. '
+          '${remaining < 0 ? 'Over limit by ${-remaining}' : '$remaining credits remaining'}.',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: tiffinSurface(p),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final (label, value, color, icon) in cards)
-              SizedBox(
-                width: w,
-                child: AppCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.md,
-                  ),
-                  child: Semantics(
-                    label: '$label $value',
-                    excludeSemantics: true,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(icon, size: 16, color: color.withValues(alpha: 0.8)),
-                        const SizedBox(height: 4),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            value,
-                            style: AppText.bodyStrong(color).copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption(p.muted),
-                        ),
-                      ],
-                    ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  '${st.percent}%',
+                  style: TextStyle(
+                    color: p.ink,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'taken · ${st.taken} of ${st.scheduled} meals',
+                    style: TextStyle(color: p.muted, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _Proportion(stats: st),
+            const SizedBox(height: 20),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Legend(status: MealStatus.taken, value: st.taken),
+                _Legend(status: MealStatus.skipped, value: st.skipped),
+                _Legend(status: MealStatus.pending, value: st.pending),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        remaining < 0 ? 'over ${-remaining}' : '$remaining',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: remaining < 0 ? p.expense : p.ink,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 14,
+                              color: p.muted,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                'Credits',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.muted, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+class _Proportion extends StatelessWidget {
+  const _Proportion({required this.stats});
+  final MonthStats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final parts = <(MealStatus, int)>[
+      (MealStatus.taken, stats.taken),
+      (MealStatus.skipped, stats.skipped),
+      (MealStatus.pending, stats.pending < 0 ? 0 : stats.pending),
+    ].where((e) => e.$2 > 0).toList();
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        height: 8,
+        color: p.surface2,
+        child: Row(
+          children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              if (i > 0) const SizedBox(width: 2),
+              Expanded(
+                flex: parts[i].$2,
+                child: ColoredBox(
+                  color: parts[i].$1 == MealStatus.pending
+                      ? p.muted.withValues(alpha: 0.35)
+                      : parts[i].$1.color(p),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.status, required this.value});
+  final MealStatus status;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$value',
+            style: TextStyle(
+              color: p.ink,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(status.icon, size: 14, color: status.color(p)),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    status.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

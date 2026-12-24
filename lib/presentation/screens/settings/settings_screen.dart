@@ -1,15 +1,24 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path_pkg;
+import 'package:path_provider/path_provider.dart';
 
+import '../../../core/constants/app_constants.dart';
+import '../../../core/database/database_helper.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/permissions/permission_service.dart';
 import '../../../core/theme/app_palette.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_text.dart';
+import '../../../core/utils/receipt_paths.dart';
 import '../../../services/backup/data_reset_service.dart';
+import '../../../services/contacts/contact_service.dart';
 import '../../providers/account_providers.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/contact_providers.dart';
 import '../../providers/data_refresh.dart';
 import '../../providers/recurring_providers.dart';
 import '../../providers/settings_providers.dart';
@@ -23,9 +32,11 @@ import '../../widgets/pressable.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/segmented_tabs.dart';
 import '../../widgets/sms_permission_help.dart';
+import '../khata/khata_list_screen.dart';
 import '../legal/about_screen.dart';
 import '../onboarding/onboarding_screen.dart';
 import '../sms_review/sms_review_screen.dart';
+import '../tiffin/tiffin_screen.dart';
 import 'accounts_management_screen.dart';
 import 'backup_restore_screen.dart';
 import 'categories_management_screen.dart';
@@ -34,10 +45,53 @@ import 'receipt_gallery_screen.dart';
 import 'recently_deleted_screen.dart';
 import 'recurring_payments_screen.dart';
 import 'tags_management_screen.dart';
-import '../tiffin/tiffin_screen.dart';
-import '../khata/khata_list_screen.dart';
-import '../../providers/contact_providers.dart';
-import '../../../services/contacts/contact_service.dart';
+
+/// Lazily computes local SQLite database and receipts storage footprint when
+/// the Settings screen is opened (never runs during startup).
+final _localStorageSizeProvider = FutureProvider.autoDispose<String>((
+  ref,
+) async {
+  var totalBytes = 0;
+
+  try {
+    final dbPath = await DatabaseHelper.instance.getDatabasePath();
+    for (final candidate in [dbPath, '$dbPath-wal', '$dbPath-shm']) {
+      final f = File(candidate);
+      if (await f.exists()) {
+        totalBytes += await f.length();
+      }
+    }
+  } catch (_) {}
+
+  try {
+    final docsPath =
+        ReceiptPaths.debugDocumentsDir ??
+        (await getApplicationDocumentsDirectory()).path;
+    final receiptsDir = Directory(path_pkg.join(docsPath, ReceiptPaths.folder));
+    if (await receiptsDir.exists()) {
+      await for (final entity in receiptsDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File) {
+          totalBytes += await entity.length();
+        }
+      }
+    }
+  } catch (_) {}
+
+  return _formatBytes(totalBytes);
+});
+
+String _formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B on device';
+  final kb = bytes / 1024;
+  if (kb < 1024) return '${kb.toStringAsFixed(1)} KB on device';
+  final mb = kb / 1024;
+  if (mb < 1024) return '${mb.toStringAsFixed(1)} MB on device';
+  final gb = mb / 1024;
+  return '${gb.toStringAsFixed(2)} GB on device';
+}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -147,8 +201,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       title: 'Appearance',
       builder: (_) => Consumer(
         builder: (context, ref, _) {
-          // Watched inside the sheet so the selection updates live. (This used
-          // to call ref.watch from a tap callback, which Riverpod rejects.)
           final mode = ref.watch(themeModeProvider);
           return SegmentedTabs(
             options: const ['Light', 'Dark'],
@@ -169,7 +221,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    // Null on platforms without a runtime notification permission.
     return await android?.requestNotificationsPermission() ?? true;
   }
 
@@ -195,8 +246,91 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  void _showAbout(BuildContext context) {
-    AppRoutes.push(context, const AboutScreen());
+  Future<void> _handleContactPermissionTap(
+    BuildContext context,
+    ContactPermissionState contactPerm,
+  ) async {
+    if (contactPerm.isGranted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Contact permission is granted. You can revoke it anytime in Android App Settings. Manual entry is always available.',
+          ),
+        ),
+      );
+    } else if (contactPerm.isPermanentlyDenied) {
+      final shouldOpen = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Contact Permission Blocked'),
+          content: const Text(
+            'Contact access is disabled in Android Settings. To enable it, open App Settings and grant Contacts permission.\n\n'
+            'Note: You can still add people manually without granting contact access.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Open Settings'),
+            ),
+          ],
+        ),
+      );
+      if (shouldOpen == true) {
+        await ref
+            .read(contactPermissionControllerProvider.notifier)
+            .openSettings();
+      }
+    } else if (contactPerm == ContactPermissionState.restricted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Contact reading is restricted or unavailable on this device. You can still add people manually.',
+          ),
+        ),
+      );
+    } else {
+      final shouldRequest = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Allow Contact Access?'),
+          content: const Text(
+            'MyKhata uses contact access only to make it easy to select friends and phone numbers when splitting expenses or creating groups.\n\n'
+            '• Contacts are never synced or uploaded to any server.\n'
+            '• Only people you explicitly select are saved locally.\n'
+            '• This permission is optional. Manual entry is always supported.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Allow Access'),
+            ),
+          ],
+        ),
+      );
+      if (shouldRequest == true) {
+        final granted = await ref
+            .read(contactPermissionControllerProvider.notifier)
+            .requestPermission();
+        if (!context.mounted) return;
+        if (!granted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Contact access was not granted. You can still add people manually.',
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
 
   /// Deletes all app data after confirmation. A safety backup is made first
@@ -208,12 +342,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final confirmed = await confirmDestructive(
       context,
       title: 'Delete all data?',
-      message: 'This permanently erases every transaction, account, budget, recurring payment, tiffin record, tag, receipt and log on this phone, and MyKhata starts fresh.\n\nA safety backup is created automatically first and kept in this app\'s private storage (the newest 3 are kept). If it cannot be created, nothing is deleted.',
+      message:
+          'This permanently erases every transaction, account, budget, recurring payment, tiffin record, tag, receipt and log on this phone, and MyKhata starts fresh.\n\nA safety backup is created automatically first and kept in this app\'s private storage (the newest 3 are kept). If it cannot be created, nothing is deleted.',
       confirmLabel: 'Delete everything',
     );
     if (!confirmed || !context.mounted) return;
 
-    // Block the screen while the backup and deletion run.
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -245,20 +379,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           'Something went wrong. Please check your data before trying again.';
     }
 
-    navigator.pop(); // close the progress dialog
+    navigator.pop();
     if (failure != null) {
       messenger.showSnackBar(SnackBar(content: Text(failure)));
       return;
     }
 
-    // Bring in-memory state in line with the now-empty database.
     ref.read(transactionListProvider.notifier).clearFilters();
     ref.invalidate(userNameProvider);
     ref.invalidate(defaultUpiAccountProvider);
     ref.read(mainTabProvider.notifier).state = 0;
     await refreshAllAppData(ref);
 
-    // Back to the first-run flow (it creates the first account).
     AppRoutes.fadeResetTo(navigator, const OnboardingScreen());
     messenger.showSnackBar(
       const SnackBar(
@@ -280,7 +412,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final themeMode = ref.watch(themeModeProvider);
     final remindersOn = ref.watch(recurringRemindersProvider);
     final leadDays = ref.watch(reminderLeadDaysProvider);
+    final privacyOn = ref.watch(privacyModeProvider);
+    final hapticsOn = ref.watch(hapticsEnabledProvider);
     final waiting = ref.watch(smsQueueProvider('detected')).value?.length ?? 0;
+    final storageSizeAsync = ref.watch(_localStorageSizeProvider);
     final primaryAccount = (ref.watch(accountListProvider).value ?? const [])
         .where((a) => a.isPrimary)
         .firstOrNull;
@@ -296,427 +431,590 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
     );
 
+    Widget iconBadge(IconData icon, Color tint) => Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: p.isDark ? 0.18 : 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 20, color: tint),
+    );
+
+    Widget valuePill(String label, {Color? color}) {
+      final fg = color ?? p.muted;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: fg.withValues(alpha: p.isDark ? 0.18 : 0.1),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.caption(fg).copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+    }
+
     Switch toggle(bool value, ValueChanged<bool> onChanged) =>
         Switch(value: value, activeThumbColor: p.primary, onChanged: onChanged);
+
+    final contactSubtitle = switch (contactPerm) {
+      ContactPermissionState.granted => 'Access granted · Tap for details',
+      ContactPermissionState.permanentlyDenied =>
+        'Blocked in Android Settings · Tap to open',
+      ContactPermissionState.denied =>
+        'Permission denied · Manual entry available',
+      ContactPermissionState.restricted =>
+        'Restricted or unavailable on device',
+      ContactPermissionState.notRequested =>
+        'Optional · Tap to allow access',
+    };
 
     return Scaffold(
       backgroundColor: p.background,
       body: SafeArea(
         bottom: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            16,
-            18,
-            MediaQuery.of(context).padding.bottom + 130,
-          ),
-          children: [
-            FadeSlideIn(child: Text('Settings', style: AppText.display(p.ink))),
-            const SizedBox(height: 16),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                18,
+                16,
+                18,
+                MediaQuery.of(context).padding.bottom + 130,
+              ),
+              children: [
+                FadeSlideIn(
+                  child: Text('Settings', style: AppText.display(p.ink)),
+                ),
+                const SizedBox(height: 16),
 
-            // Profile: now shows (and edits) the real saved name instead of a
-            // hardcoded one.
-            FadeSlideIn(
-              index: 1,
-              child: Pressable(
-                onTap: () => _editName(context, name),
-                scale: 0.98,
-                child: AppCard(
-                  gradient: p.heroGradientSoft,
-                  radius: AppRadius.profile,
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 54,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
+                // ── Account & profile ──────────────────────────────────────
+                FadeSlideIn(
+                  index: 1,
+                  child: Pressable(
+                    onTap: () => _editName(context, name),
+                    scale: 0.98,
+                    child: AppCard(
+                      gradient: p.heroGradientSoft,
+                      radius: AppRadius.profile,
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: name.isEmpty
+                                ? const Icon(
+                                    Icons.person_rounded,
+                                    color: Colors.white,
+                                    size: 28,
+                                  )
+                                : Text(
+                                    String.fromCharCode(
+                                      name.runes.first,
+                                    ).toUpperCase(),
+                                    style: AppText.title(
+                                      Colors.white,
+                                    ).copyWith(fontSize: 24),
+                                  ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  name.isEmpty ? 'Add your name' : name,
+                                  softWrap: true,
+                                  style: AppText.title(Colors.white),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Local profile · Offline · INR (₹)',
+                                  softWrap: true,
+                                  style: AppText.caption(
+                                    Colors.white.withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.edit_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // ── Organize & manage ──────────────────────────────────────
+                section(2, 'Manage', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.account_balance_rounded,
+                      const Color(0xFF0F766E),
+                    ),
+                    title: 'Accounts',
+                    subtitle: primaryAccount == null
+                        ? 'Bank accounts & wallets'
+                        : 'Primary: ${primaryAccount.name}',
+                    onTap: () => AppRoutes.push(
+                      context,
+                      const AccountsManagementScreen(),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.category_rounded,
+                      const Color(0xFFF59E0B),
+                    ),
+                    title: 'Categories',
+                    subtitle: 'Edit icons, colors, and custom groups',
+                    onTap: () => AppRoutes.push(
+                      context,
+                      const CategoriesManagementScreen(),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.label_rounded,
+                      const Color(0xFF6366F1),
+                    ),
+                    title: 'Tags',
+                    subtitle: 'Rename or remove transaction tags',
+                    onTap: () => AppRoutes.push(
+                      context,
+                      const TagsManagementScreen(),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.repeat_rounded,
+                      const Color(0xFF3B82F6),
+                    ),
+                    title: 'Recurring payments',
+                    subtitle: 'Bills, subscriptions, and EMIs',
+                    onTap: () => AppRoutes.push(
+                      context,
+                      const RecurringPaymentsScreen(),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.lunch_dining_rounded,
+                      const Color(0xFFF97316),
+                    ),
+                    title: 'Tiffin tracker',
+                    subtitle: 'Daily meal schedule and credits',
+                    onTap: () =>
+                        AppRoutes.push(context, const TiffinScreen()),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.receipt_long_rounded,
+                      const Color(0xFF10B981),
+                    ),
+                    title: 'Receipts',
+                    subtitle: 'View and zoom attached bill photos',
+                    onTap: () =>
+                        AppRoutes.push(context, const ReceiptGalleryScreen()),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.groups_rounded,
+                      const Color(0xFF8B5CF6),
+                    ),
+                    title: 'Khata · People ledger',
+                    subtitle: 'Shared expenses, groups, lent & borrowed',
+                    onTap: () =>
+                        AppRoutes.push(context, const KhataListScreen()),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── Appearance ─────────────────────────────────────────────
+                section(3, 'Appearance', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      themeMode == ThemeMode.dark
+                          ? Icons.dark_mode_rounded
+                          : Icons.light_mode_rounded,
+                      const Color(0xFF8B5CF6),
+                    ),
+                    title: 'Theme',
+                    subtitle: 'Switch between light and dark mode',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        valuePill(
+                          themeMode == ThemeMode.dark ? 'Dark' : 'Light',
+                          color: p.primary,
                         ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          name.isEmpty
-                              ? '👤'
-                              : String.fromCharCode(name.runes.first)
-                                    .toUpperCase(),
-                          style: AppText.title(Colors.white)
-                              .copyWith(fontSize: 24),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
+                      ],
+                    ),
+                    onTap: () => _showAppearanceSheet(context),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.vibration_rounded,
+                      const Color(0xFF64748B),
+                    ),
+                    title: 'Haptic feedback',
+                    subtitle: 'Gentle vibration on taps and selections',
+                    trailing: toggle(
+                      hapticsOn,
+                      (v) => ref
+                          .read(hapticsEnabledProvider.notifier)
+                          .setEnabled(v),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── Financial preferences ──────────────────────────────────
+                section(4, 'Financial preferences', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.currency_rupee_rounded,
+                      const Color(0xFF0D9488),
+                    ),
+                    title: 'Currency',
+                    subtitle: 'Indian Rupee (₹) · en_IN numbering',
+                    trailing: valuePill('INR'),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      privacyOn
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      const Color(0xFF0284C7),
+                    ),
+                    title: 'Hide balances & amounts',
+                    subtitle: 'Mask sensitive figures across screens',
+                    trailing: toggle(
+                      privacyOn,
+                      (v) => ref.read(privacyModeProvider.notifier).set(v),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── Notifications & automation ─────────────────────────────
+                section(5, 'Notifications & automation', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.notifications_active_rounded,
+                      const Color(0xFFF59E0B),
+                    ),
+                    title: 'Recurring payment reminders',
+                    subtitle: 'A notification before a payment is due',
+                    trailing: toggle(
+                      remindersOn,
+                      (v) => _togglePermissionPref(
+                        context: context,
+                        value: v,
+                        notifier: ref.read(recurringRemindersProvider.notifier),
+                        requestPermission: _requestNotificationPermission,
+                        onChanged: _resyncReminders,
+                        deniedMessage:
+                            'Notification permission is needed for reminders. You can allow it in Android Settings.',
+                      ),
+                    ),
+                  ),
+                  if (remindersOn)
+                    ListRowTile(
+                      leading: iconBadge(
+                        Icons.event_rounded,
+                        const Color(0xFFF59E0B),
+                      ),
+                      title: 'Remind me',
+                      subtitle:
+                          '$leadDays ${leadDays == 1 ? 'day' : 'days'} before the due date',
+                      onTap: () => _showLeadDaysSheet(context),
+                    ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.sms_rounded,
+                      const Color(0xFF0F766E),
+                    ),
+                    title: 'Detect bank SMS',
+                    subtitle: 'Queue transaction messages for your review',
+                    trailing: toggle(
+                      smsOn,
+                      (v) => _togglePermissionPref(
+                        context: context,
+                        value: v,
+                        notifier: ref.read(autoSmsDetectionProvider.notifier),
+                        requestPermission:
+                            PermissionService.requestSmsPermission,
+                        deniedMessage:
+                            'SMS permission is needed to detect bank messages. You can allow it in Android Settings.',
+                        onDenied: () => showSmsPermissionHelp(
+                          context,
+                          onPaste: () => AppRoutes.push(
+                            context,
+                            const SmsReviewScreen(),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.inbox_rounded,
+                      const Color(0xFF3B82F6),
+                    ),
+                    title: 'Review detected messages',
+                    subtitle: waiting > 0
+                        ? '$waiting waiting for review'
+                        : 'Nothing waiting',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (waiting > 0) ...[
+                          valuePill('$waiting', color: p.primary),
+                          const SizedBox(width: 4),
+                        ],
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
+                      ],
+                    ),
+                    onTap: () =>
+                        AppRoutes.push(context, const SmsReviewScreen()),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.location_on_rounded,
+                      const Color(0xFFEC4899),
+                    ),
+                    title: 'Save location with expenses',
+                    subtitle: 'Captured only at the moment you save',
+                    trailing: toggle(
+                      locationOn,
+                      (v) => _togglePermissionPref(
+                        context: context,
+                        value: v,
+                        notifier: ref.read(
+                          autoLocationCaptureProvider.notifier,
+                        ),
+                        requestPermission:
+                            PermissionService.requestLocationPermission,
+                        deniedMessage:
+                            'Location permission is needed. You can allow it in Android Settings.',
+                      ),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.contacts_rounded,
+                      const Color(0xFF10B981),
+                    ),
+                    title: 'Contacts for expense splitting',
+                    subtitle: contactSubtitle,
+                    trailing: contactPerm.isGranted
+                        ? Icon(
+                            Icons.check_circle_rounded,
+                            color: p.income,
+                            size: 22,
+                          )
+                        : Icon(
+                            Icons.chevron_right_rounded,
+                            color: p.muted,
+                            size: 20,
+                          ),
+                    onTap: () =>
+                        _handleContactPermissionTap(context, contactPerm),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── Data & storage ─────────────────────────────────────────
+                section(6, 'Data & storage', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.cloud_done_rounded,
+                      const Color(0xFF0F766E),
+                    ),
+                    title: 'Backup & data',
+                    subtitle: 'Backup, restore, export CSV/PDF, and import',
+                    onTap: () =>
+                        AppRoutes.push(context, const BackupRestoreScreen()),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.delete_outline_rounded,
+                      const Color(0xFF64748B),
+                    ),
+                    title: 'Recently deleted',
+                    subtitle: 'Restore deleted transactions',
+                    onTap: () =>
+                        AppRoutes.push(context, const RecentlyDeletedScreen()),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.storage_rounded,
+                      const Color(0xFF0284C7),
+                    ),
+                    title: 'Local storage',
+                    subtitle: storageSizeAsync.when(
+                      data: (size) => 'Database & receipts · $size',
+                      loading: () => 'Calculating storage usage…',
+                      error: (_, __) => 'Stored offline on this device',
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── Security & privacy ─────────────────────────────────────
+                section(7, 'Security & privacy', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.fingerprint_rounded,
+                      const Color(0xFF16A34A),
+                    ),
+                    title: 'Biometric lock',
+                    subtitle: 'Ask for fingerprint, face or PIN on open',
+                    trailing: toggle(
+                      auth.isBiometricsEnabled,
+                      (v) => _toggleBiometrics(context, v),
+                    ),
+                  ),
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.article_rounded,
+                      const Color(0xFF64748B),
+                    ),
+                    title: 'Logs',
+                    subtitle: 'View app activity and errors',
+                    onTap: () => AppRoutes.push(context, const LogsScreen()),
+                  ),
+                ]),
+                const SizedBox(height: 24),
+
+                // ── About ──────────────────────────────────────────────────
+                section(8, 'About', [
+                  ListRowTile(
+                    leading: iconBadge(
+                      Icons.info_outline_rounded,
+                      p.primary,
+                    ),
+                    title: 'About MyKhata',
+                    subtitle: 'Version, privacy policy, and licenses',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        valuePill('v${AppConstants.appVersion}'),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: p.muted,
+                        ),
+                      ],
+                    ),
+                    onTap: () =>
+                        AppRoutes.push(context, const AboutScreen()),
+                  ),
+                ]),
+                const SizedBox(height: 28),
+
+                // ── Danger zone (visually separated) ───────────────────────
+                FadeSlideIn(
+                  index: 9,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SectionHeader(title: 'Danger zone'),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: p.expense.withValues(
+                            alpha: p.isDark ? 0.1 : 0.04,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadius.card),
+                          border: Border.all(
+                            color: p.expense.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              name.isEmpty ? 'Add your name' : name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.title(Colors.white),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.warning_amber_rounded,
+                                  color: p.expense,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Erases everything on this phone and starts MyKhata fresh. A safety backup is made automatically first; if that fails, nothing is deleted.',
+                                    style: AppText.caption(p.muted),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Local profile · INR · No account needed',
-                              style: AppText.caption(
-                                Colors.white.withValues(alpha: 0.8),
+                            const SizedBox(height: 14),
+                            OutlinedButton.icon(
+                              onPressed: () => _deleteAllData(context),
+                              icon: const Icon(Icons.delete_forever_rounded),
+                              label: const Text('Delete All Data'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: p.expense,
+                                side: BorderSide(
+                                  color: p.expense.withValues(alpha: 0.55),
+                                ),
+                                minimumSize: const Size.fromHeight(48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const Icon(
-                        Icons.edit_rounded,
-                        color: Colors.white70,
-                        size: 20,
-                      ),
                     ],
                   ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(height: 22),
-
-            section(2, 'Manage', [
-              ListRowTile(
-                emoji: '🏦',
-                title: 'Accounts',
-                subtitle: primaryAccount == null
-                    ? null
-                    : 'Primary: ${primaryAccount.name}',
-                onTap: () =>
-                    AppRoutes.push(context, const AccountsManagementScreen()),
-              ),
-              ListRowTile(
-                emoji: '🏷',
-                title: 'Categories',
-                onTap: () =>
-                    AppRoutes.push(context, const CategoriesManagementScreen()),
-              ),
-              ListRowTile(
-                emoji: '#️⃣',
-                title: 'Tags',
-                onTap: () =>
-                    AppRoutes.push(context, const TagsManagementScreen()),
-              ),
-              ListRowTile(
-                emoji: '🔁',
-                title: 'Recurring payments',
-                onTap: () =>
-                    AppRoutes.push(context, const RecurringPaymentsScreen()),
-              ),
-              ListRowTile(
-                emoji: '🍱',
-                title: 'Tiffin tracker',
-                onTap: () => AppRoutes.push(context, const TiffinScreen()),
-              ),
-              ListRowTile(
-                emoji: '🧾',
-                title: 'Receipts',
-                onTap: () =>
-                    AppRoutes.push(context, const ReceiptGalleryScreen()),
-              ),
-              ListRowTile(
-                emoji: '👥',
-                title: 'Khata · People ledger',
-                subtitle: 'Track money lent and borrowed with people',
-                onTap: () => AppRoutes.push(context, const KhataListScreen()),
-              ),
-            ]),
-            const SizedBox(height: 22),
-
-            // These two used to be a "SMS Detection" link and a "Location" row
-            // that only showed a snack bar; the onboarding choices behind them
-            section(3, 'Automation & Permissions', [
-              ListRowTile(
-                emoji: '💬',
-                title: 'Detect bank SMS',
-                subtitle: 'Queue transaction messages for your review',
-                trailing: toggle(
-                  smsOn,
-                  (v) => _togglePermissionPref(
-                    context: context,
-                    value: v,
-                    notifier: ref.read(autoSmsDetectionProvider.notifier),
-                    requestPermission: PermissionService.requestSmsPermission,
-                    deniedMessage: 'SMS permission is needed to detect bank messages. You can allow it in Android Settings.',
-                    // Android often blocks this for sideloaded apps; show how
-                    // to unblock it (or paste messages instead).
-                    onDenied: () => showSmsPermissionHelp(
-                      context,
-                      onPaste: () =>
-                          AppRoutes.push(context, const SmsReviewScreen()),
-                    ),
-                  ),
-                ),
-              ),
-              ListRowTile(
-                emoji: '📨',
-                title: 'Review detected messages',
-                subtitle: waiting > 0
-                    ? '$waiting waiting for review'
-                    : 'Nothing waiting',
-                onTap: () => AppRoutes.push(context, const SmsReviewScreen()),
-              ),
-              ListRowTile(
-                emoji: '📍',
-                title: 'Save location with expenses',
-                subtitle: 'Captured only at the moment you save',
-                trailing: toggle(
-                  locationOn,
-                  (v) => _togglePermissionPref(
-                    context: context,
-                    value: v,
-                    notifier: ref.read(autoLocationCaptureProvider.notifier),
-                    requestPermission:
-                        PermissionService.requestLocationPermission,
-                    deniedMessage: 'Location permission is needed. You can allow it in Android Settings.',
-                  ),
-                ),
-              ),
-              ListRowTile(
-                emoji: '⏰',
-                title: 'Recurring payment reminders',
-                subtitle: 'A notification before a payment is due',
-                trailing: toggle(
-                  remindersOn,
-                  (v) => _togglePermissionPref(
-                    context: context,
-                    value: v,
-                    notifier: ref.read(recurringRemindersProvider.notifier),
-                    requestPermission: _requestNotificationPermission,
-                    onChanged: _resyncReminders,
-                    deniedMessage: 'Notification permission is needed for reminders. You can allow it in Android Settings.',
-                  ),
-                ),
-              ),
-              if (remindersOn)
-                ListRowTile(
-                  emoji: '📅',
-                  title: 'Remind me',
-                  subtitle:
-                      '$leadDays ${leadDays == 1 ? 'day' : 'days'} before the due date',
-                  onTap: () => _showLeadDaysSheet(context),
-                ),
-              ListRowTile(
-                emoji: '👥',
-                title: 'Contacts for expense splitting',
-                subtitle: switch (contactPerm) {
-                  ContactPermissionState.granted =>
-                    'Granted · Read contacts enabled',
-                  ContactPermissionState.denied =>
-                    'Denied · Tap to request or view details',
-                  ContactPermissionState.permanentlyDenied =>
-                    'Blocked in Settings · Tap to open App Settings',
-                  ContactPermissionState.restricted =>
-                    'Restricted or unavailable on device',
-                  ContactPermissionState.notRequested =>
-                    'Not requested · Tap to allow access',
-                },
-                trailing: contactPerm.isGranted
-                    ? Icon(
-                        Icons.check_circle_rounded,
-                        color: p.primary,
-                        size: 20,
-                      )
-                    : Icon(
-                        Icons.chevron_right_rounded,
-                        color: p.muted,
-                        size: 20,
-                      ),
-                onTap: () async {
-                  if (contactPerm.isGranted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Contact permission is granted. You can revoke it anytime in Android App Settings. Manual entry is always available.',
-                        ),
-                      ),
-                    );
-                  } else if (contactPerm.isPermanentlyDenied) {
-                    final shouldOpen = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Contact Permission Blocked'),
-                        content: const Text(
-                          'Contact access is disabled in Android Settings. To enable it, open App Settings and grant Contacts permission.\n\n'
-                          'Note: You can still add people manually without granting contact access.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Open Settings'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (shouldOpen == true) {
-                      await ref
-                          .read(contactPermissionControllerProvider.notifier)
-                          .openSettings();
-                    }
-                  } else if (contactPerm == ContactPermissionState.restricted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Contact reading is restricted or unavailable on this device. You can still add people manually.',
-                        ),
-                      ),
-                    );
-                  } else {
-                    final shouldRequest = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Allow Contact Access?'),
-                        content: const Text(
-                          'MyKhata uses contact access only to make it easy to select friends and phone numbers when splitting expenses or creating groups.\n\n'
-                          '• Contacts are never synced or uploaded to any server.\n'
-                          '• Only people you explicitly select are saved locally.\n'
-                          '• This permission is optional. Manual entry is always supported.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Allow Access'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (shouldRequest == true) {
-                      final granted = await ref
-                          .read(contactPermissionControllerProvider.notifier)
-                          .requestPermission();
-                      if (!context.mounted) return;
-                      if (!granted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Contact permission was not granted. Manual entry is still available.',
-                            ),
-                          ),
-                        );
-                      }
-                    }
-                  }
-                },
-              ),
-            ]),
-            const SizedBox(height: 22),
-
-            section(4, 'Data', [
-              ListRowTile(
-                emoji: '💾',
-                title: 'Backup & data',
-                subtitle: 'Backup, restore, export and import',
-                onTap: () =>
-                    AppRoutes.push(context, const BackupRestoreScreen()),
-              ),
-              ListRowTile(
-                emoji: '🗑',
-                title: 'Recently deleted',
-                onTap: () =>
-                    AppRoutes.push(context, const RecentlyDeletedScreen()),
-              ),
-            ]),
-            const SizedBox(height: 22),
-
-            section(5, 'App', [
-              ListRowTile(
-                emoji: '🔒',
-                title: 'Biometric lock',
-                subtitle: 'Ask for fingerprint, face or PIN on open',
-                trailing: toggle(
-                  auth.isBiometricsEnabled,
-                  (v) => _toggleBiometrics(context, v),
-                ),
-              ),
-              ListRowTile(
-                emoji: '👁️',
-                title: 'Hide balances & amounts',
-                subtitle: 'Mask sensitive figures across screens',
-                trailing: toggle(
-                  ref.watch(privacyModeProvider),
-                  (v) => ref.read(privacyModeProvider.notifier).set(v),
-                ),
-              ),
-              ListRowTile(
-                emoji: '📳',
-                title: 'Haptic feedback',
-                subtitle: 'Gentle vibration on taps and selections',
-                trailing: toggle(
-                  ref.watch(hapticsEnabledProvider),
-                  (v) =>
-                      ref.read(hapticsEnabledProvider.notifier).setEnabled(v),
-                ),
-              ),
-              ListRowTile(
-                emoji: '🎨',
-                title: 'Appearance',
-                subtitle: themeMode == ThemeMode.dark ? 'Dark' : 'Light',
-                onTap: () => _showAppearanceSheet(context),
-              ),
-
-              ListRowTile(
-                emoji: '📋',
-                title: 'Logs',
-                subtitle: 'View app activity and errors',
-                onTap: () => AppRoutes.push(context, const LogsScreen()),
-              ),
-              ListRowTile(
-                emoji: 'ℹ️',
-                title: 'About MyKhata',
-                subtitle: 'Version and details',
-                onTap: () => _showAbout(context),
-              ),
-            ]),
-            const SizedBox(height: 22),
-
-            FadeSlideIn(
-              index: 6,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SectionHeader(title: 'Danger zone'),
-                  AppCard(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Erases everything on this phone and starts MyKhata fresh. A safety backup is made automatically first; if that fails, nothing is deleted.',
-                          style: AppText.caption(p.muted),
-                        ),
-                        const SizedBox(height: 14),
-                        OutlinedButton.icon(
-                          onPressed: () => _deleteAllData(context),
-                          icon: const Icon(Icons.delete_forever_rounded),
-                          label: const Text('Delete All Data'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: p.expense,
-                            side: BorderSide(
-                              color: p.expense.withValues(alpha: 0.5),
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

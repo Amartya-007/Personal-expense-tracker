@@ -4,6 +4,7 @@ import '../../data/models/khata_entry_model.dart';
 import '../../data/models/khata_person_model.dart';
 import '../../data/repositories/khata_repository.dart';
 import 'account_providers.dart';
+import 'expense_group_providers.dart';
 
 final khataRepositoryProvider = Provider<KhataRepository>((ref) {
   return KhataRepository();
@@ -53,7 +54,10 @@ class KhataController extends StateNotifier<AsyncValue<void>> {
     _ref.invalidate(accountListProvider);
     if (personId != null) {
       _ref.invalidate(khataPersonDetailProvider(personId));
-      _ref.invalidate(khataPersonLedgerProvider);
+      _ref.invalidate(khataPersonLedgerProvider((personId: personId, typeFilter: null)));
+      for (final type in KhataEntryType.values) {
+        _ref.invalidate(khataPersonLedgerProvider((personId: personId, typeFilter: type)));
+      }
     }
   }
 
@@ -92,6 +96,8 @@ class KhataController extends StateNotifier<AsyncValue<void>> {
     try {
       await _repo.setArchived(personId, isArchived);
       _invalidateAll(personId);
+      _ref.invalidate(expenseGroupListProvider);
+      _ref.invalidate(expenseGroupDetailProvider);
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {
@@ -105,6 +111,8 @@ class KhataController extends StateNotifier<AsyncValue<void>> {
     try {
       await _repo.deletePerson(personId);
       _invalidateAll(personId);
+      _ref.invalidate(expenseGroupListProvider);
+      _ref.invalidate(expenseGroupDetailProvider);
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {

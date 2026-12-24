@@ -1,41 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_palette.dart';
-import '../../../core/theme/app_radius.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_text.dart';
 import '../../../data/repositories/tiffin_repository.dart';
 import '../../../domain/tiffin/tiffin_dates.dart';
 import '../../../domain/tiffin/tiffin_types.dart';
 import '../../../domain/tiffin/validators.dart';
 import '../../widgets/field_decoration.dart';
-import '../../widgets/primary_button.dart';
+import 'tiffin_design.dart';
 
-typedef SaveProviderCallback =
-    Future<bool> Function({
-      required String name,
-      required CreditPolicy policy,
-    });
-typedef CreatePeriodCallback =
-    Future<String?> Function({
-      required String start,
-      required String end,
-      required int allocation,
-    });
-typedef UpdatePeriodCallback =
-    Future<bool> Function(
-      String id, {
-      String? start,
-      String? end,
-      int? allocation,
-    });
+typedef SaveProviderCallback = Future<bool> Function({
+  required String name,
+  required CreditPolicy policy,
+});
+typedef CreatePeriodCallback = Future<String?> Function({
+  required String start,
+  required String end,
+  required int allocation,
+});
+typedef UpdatePeriodCallback = Future<bool> Function(
+  String id, {
+  String? start,
+  String? end,
+  int? allocation,
+});
 typedef DeletePeriodCallback = Future<bool> Function(String id);
 typedef CountEntriesCallback = Future<int> Function(String id);
-typedef SaveScheduleCallback =
-    Future<bool> Function({
-      required String effectiveFrom,
-      required Map<int, List<SlotInput>> byWeekday,
-    });
+typedef SaveScheduleCallback = Future<bool> Function({
+  required String effectiveFrom,
+  required Map<int, List<SlotInput>> byWeekday,
+});
 
 const _saveFailed = 'Could not save. Please try again.';
 const _weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -55,16 +49,36 @@ String _fmt(int minutes) {
   return '$h12:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
 }
 
+String _prettyDate(String iso) {
+  try {
+    return DateFormat('d MMM yyyy').format(parseIsoDate(iso));
+  } on FormatException {
+    return iso;
+  }
+}
+
 Widget _errorText(BuildContext context, String? msg, Key key) => msg == null
     ? const SizedBox.shrink()
     : Padding(
-        padding: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.only(top: 8),
         child: Text(
           msg,
           key: key,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.error,
+            fontSize: 14,
+          ),
         ),
       );
+
+/// Comfortable full-width field decoration used across Tiffin settings.
+InputDecoration _field(AppPalette p, {required String label, String? hint}) =>
+    appFieldDecoration(p, hint: hint).copyWith(
+      labelText: label,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    );
+
+const _fieldText = TextStyle(fontSize: 16);
 
 Future<String?> _pickDate(BuildContext context, String current) async {
   DateTime initial;
@@ -81,6 +95,74 @@ Future<String?> _pickDate(BuildContext context, String current) async {
     lastDate: DateTime(2100),
   );
   return d == null ? null : isoDate(d);
+}
+
+/// Footer with a quiet Cancel and a primary action, used by Tiffin sheets.
+class _SheetFooter extends StatelessWidget {
+  const _SheetFooter({
+    required this.cancelKey,
+    required this.actionKey,
+    required this.actionLabel,
+    required this.onAction,
+    required this.onCancel,
+    this.busy = false,
+  });
+
+  final Key cancelKey, actionKey;
+  final String actionLabel;
+  final VoidCallback? onAction;
+  final VoidCallback? onCancel;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final media = MediaQuery.of(context);
+    final bottom = media.viewInsets.bottom > 0 ? 0.0 : media.viewPadding.bottom;
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        TiffinTokens.page,
+        12,
+        TiffinTokens.page,
+        12 + bottom,
+      ),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tiffinHairline(p))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              key: cancelKey,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: onCancel,
+              child: const Text('Cancel'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 2,
+            child: FilledButton(
+              key: actionKey,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: onAction,
+              child: busy
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : FittedBox(fit: BoxFit.scaleDown, child: Text(actionLabel)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- Provider
@@ -164,46 +246,73 @@ class _TiffinProviderFormState extends State<TiffinProviderForm> {
         TextField(
           key: const ValueKey('tiffin-provider-name'),
           controller: _name,
+          enabled: !_busy,
           maxLength: maxProviderNameLength,
-          decoration: appFieldDecoration(p, hint: 'Provider name'),
+          style: _fieldText,
+          textInputAction: TextInputAction.next,
+          decoration: _field(p, label: 'Provider name'),
         ),
-        _errorText(context, _nameError, const ValueKey('tiffin-provider-name-error')),
-        const SizedBox(height: 12),
+        _errorText(
+          context,
+          _nameError,
+          const ValueKey('tiffin-provider-name-error'),
+        ),
+        const SizedBox(height: 16),
         DropdownButtonFormField<CreditPolicyType>(
+          isExpanded: true,
           key: const ValueKey('tiffin-policy-type'),
           initialValue: _type,
-          decoration: appFieldDecoration(p),
+          style: TextStyle(color: p.ink, fontSize: 16),
+          decoration: _field(p, label: 'Unused meal credits'),
           items: [
             for (final t in CreditPolicyType.values)
               DropdownMenuItem(value: t, child: Text(_label(t))),
           ],
-          onChanged: (t) => setState(() {
-            if (t != null) _type = t;
-            _policyError = null;
-          }),
+          onChanged: _busy
+              ? null
+              : (t) => setState(() {
+                  if (t != null) _type = t;
+                  _policyError = null;
+                }),
         ),
         if (_needsValue) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           TextField(
             key: const ValueKey('tiffin-policy-value'),
             controller: _value,
+            enabled: !_busy,
             keyboardType: TextInputType.number,
-            decoration: appFieldDecoration(
+            style: _fieldText,
+            decoration: _field(
               p,
-              hint: _type == CreditPolicyType.carryCapped
+              label: _type == CreditPolicyType.carryCapped
                   ? 'Maximum meals carried'
                   : 'Days before credits expire',
             ),
           ),
         ],
-        _errorText(context, _policyError, const ValueKey('tiffin-policy-error')),
-        _errorText(context, _saveError, const ValueKey('tiffin-provider-save-error')),
-        const SizedBox(height: 16),
-        PrimaryButton(
+        _errorText(
+          context,
+          _policyError,
+          const ValueKey('tiffin-policy-error'),
+        ),
+        _errorText(
+          context,
+          _saveError,
+          const ValueKey('tiffin-provider-save-error'),
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
           key: const ValueKey('tiffin-provider-save'),
-          label: 'Save provider',
-          loading: _busy,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: _busy ? null : _save,
+          child: _busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save provider'),
         ),
       ],
     );
@@ -229,9 +338,11 @@ class TiffinPeriodsEditor extends StatelessWidget {
   final CountEntriesCallback onCountEntries;
 
   Future<void> _edit(BuildContext context, Period? existing) =>
-      showDialog<void>(
-        context: context,
-        builder: (_) => _PeriodDialog(
+      showTiffinSheet<void>(
+        context,
+        title: existing == null ? 'Add period' : 'Edit period',
+        selfScrolling: true,
+        bodyBuilder: (_) => _PeriodSheet(
           existing: existing,
           others: periods,
           onSubmit: (s, e, a) async => existing == null
@@ -265,6 +376,7 @@ class TiffinPeriodsEditor extends StatelessWidget {
           ),
           TextButton(
             key: const ValueKey('tiffin-period-delete-confirm'),
+            style: TextButton.styleFrom(foregroundColor: ctx.palette.expense),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
           ),
@@ -286,7 +398,9 @@ class TiffinPeriodsEditor extends StatelessWidget {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+            SnackBar(
+              content: Text(e.toString().replaceFirst('Exception: ', '')),
+            ),
           );
       }
     }
@@ -294,57 +408,79 @@ class TiffinPeriodsEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (periods.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
               'No subscription periods yet.',
-              key: ValueKey('tiffin-periods-empty'),
+              key: const ValueKey('tiffin-periods-empty'),
+              style: TextStyle(color: p.muted, fontSize: 15),
             ),
           ),
-        for (final p in periods)
-          ListTile(
-            key: ValueKey('tiffin-period-${p.id}'),
-            contentPadding: EdgeInsets.zero,
-            title: Text('${p.start} to ${p.end}'),
-            subtitle: Text('${p.allocation} meals'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+        for (var i = 0; i < periods.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: tiffinHairline(p)),
+          Container(
+            key: ValueKey('tiffin-period-${periods[i].id}'),
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Row(
               children: [
-                IconButton(
-                  key: ValueKey('tiffin-period-edit-${p.id}'),
-                  tooltip: 'Edit period',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _edit(context, p),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${_prettyDate(periods[i].start)} – ${_prettyDate(periods[i].end)}',
+                        style: TextStyle(
+                          color: p.ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${periods[i].allocation} meals',
+                        style: TextStyle(color: p.muted, fontSize: 13),
+                      ),
+                    ],
+                  ),
                 ),
                 IconButton(
-                  key: ValueKey('tiffin-period-delete-${p.id}'),
+                  key: ValueKey('tiffin-period-edit-${periods[i].id}'),
+                  tooltip: 'Edit period',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () => _edit(context, periods[i]),
+                ),
+                IconButton(
+                  key: ValueKey('tiffin-period-delete-${periods[i].id}'),
                   tooltip: 'Delete period',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _delete(context, p),
+                  onPressed: () => _delete(context, periods[i]),
                 ),
               ],
             ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: const ValueKey('tiffin-period-add'),
-            icon: const Icon(Icons.add),
-            label: const Text('Add period'),
-            onPressed: () => _edit(context, null),
+        ],
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('tiffin-period-add'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(TiffinTokens.minTap),
           ),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add period'),
+          onPressed: () => _edit(context, null),
         ),
       ],
     );
   }
 }
 
-class _PeriodDialog extends StatefulWidget {
-  const _PeriodDialog({
+class _PeriodSheet extends StatefulWidget {
+  const _PeriodSheet({
     required this.existing,
     required this.others,
     required this.onSubmit,
@@ -356,10 +492,10 @@ class _PeriodDialog extends StatefulWidget {
   onSubmit;
 
   @override
-  State<_PeriodDialog> createState() => _PeriodDialogState();
+  State<_PeriodSheet> createState() => _PeriodSheetState();
 }
 
-class _PeriodDialogState extends State<_PeriodDialog> {
+class _PeriodSheetState extends State<_PeriodSheet> {
   late String _start = widget.existing?.start ?? isoDate(DateTime.now());
   late String _end = widget.existing?.end ?? addDays(_start, 29);
   late final _alloc = TextEditingController(
@@ -414,57 +550,123 @@ class _PeriodDialogState extends State<_PeriodDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.existing == null ? 'Add period' : 'Edit period'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OutlinedButton(
-              key: const ValueKey('tiffin-period-start'),
-              onPressed: _busy ? null : () => _pick(true),
-              child: Text('Starts $_start'),
+    final p = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              TiffinTokens.page,
+              4,
+              TiffinTokens.page,
+              16,
             ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              key: const ValueKey('tiffin-period-end'),
-              onPressed: _busy ? null : () => _pick(false),
-              child: Text('Ends $_end'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _DateField(
+                        key: const ValueKey('tiffin-period-start'),
+                        label: 'Starts',
+                        value: _prettyDate(_start),
+                        onTap: _busy ? null : () => _pick(true),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _DateField(
+                        key: const ValueKey('tiffin-period-end'),
+                        label: 'Ends',
+                        value: _prettyDate(_end),
+                        onTap: _busy ? null : () => _pick(false),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  key: const ValueKey('tiffin-period-allocation'),
+                  controller: _alloc,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.number,
+                  style: _fieldText,
+                  decoration: _field(p, label: 'Meals in this period'),
+                  onSubmitted: (_) => _submit(),
+                ),
+                _errorText(
+                  context,
+                  _error,
+                  const ValueKey('tiffin-period-error'),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('tiffin-period-allocation'),
-              controller: _alloc,
-              enabled: !_busy,
-              keyboardType: TextInputType.number,
-              decoration: appFieldDecoration(
-                context.palette,
-                hint: 'Meals in this period',
-              ),
-            ),
-            _errorText(context, _error, const ValueKey('tiffin-period-error')),
-          ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('tiffin-period-cancel'),
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          key: const ValueKey('tiffin-period-save'),
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Save'),
+        _SheetFooter(
+          cancelKey: const ValueKey('tiffin-period-cancel'),
+          actionKey: const ValueKey('tiffin-period-save'),
+          actionLabel: 'Save',
+          busy: _busy,
+          onCancel: _busy ? null : () => Navigator.pop(context),
+          onAction: _busy ? null : _submit,
         ),
       ],
+    );
+  }
+}
+
+class _DateField extends StatelessWidget {
+  const _DateField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+  final String label, value;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Semantics(
+      button: true,
+      label: '$label $value. Change date',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TiffinTokens.rControl),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: tiffinSurface(p, radius: TiffinTokens.rControl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(label, style: TextStyle(color: p.muted, fontSize: 12)),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    color: p.ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -484,8 +686,8 @@ class _SlotRow {
       SlotInput(name: name.text, minutes: minutes, enabled: enabled);
 }
 
-/// Seven-weekday slot editor with presets, "Copy schedule...", responsive meal
-/// cards with full-width text inputs, clear day action, and an effective-from date.
+/// Weekly meal editor: a seven-day selector, the meals of the chosen day as
+/// roomy cards, and a Copy sheet that shows exactly which days will change.
 class TiffinScheduleEditor extends StatefulWidget {
   const TiffinScheduleEditor({
     super.key,
@@ -547,20 +749,21 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
     if (config == null || config.versions.isEmpty) return;
     final versions = [...config.versions]
       ..sort((a, b) => a.effectiveFrom.compareTo(b.effectiveFrom));
-    final current =
-        versions.lastWhere(
-          (v) => v.effectiveFrom.compareTo(_effectiveFrom) <= 0,
-          orElse: () => versions.last,
-        );
-    final slots = config.slotRows.where((s) => s.versionId == current.id).toList()
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final current = versions.lastWhere(
+      (v) => v.effectiveFrom.compareTo(_effectiveFrom) <= 0,
+      orElse: () => versions.last,
+    );
+    final slots =
+        config.slotRows.where((s) => s.versionId == current.id).toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
     for (final s in slots) {
       _rows[s.weekday]?.add(_SlotRow(s.name, s.scheduledMinutes, s.isEnabled));
     }
   }
 
   Map<int, List<SlotInput>> _inputs() => {
-    for (final e in _rows.entries) e.key: [for (final r in e.value) r.toInput()],
+    for (final e in _rows.entries)
+      e.key: [for (final r in e.value) r.toInput()],
   };
 
   void _revalidate() => _error = validateSlots(_inputs());
@@ -578,12 +781,16 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
   }
 
   Future<void> _copy() async {
-    final targets = await showDialog<Set<int>>(
-      context: context,
-      builder: (_) => _CopyDialog(from: _weekday),
+    final counts = {for (var w = 1; w <= 7; w++) w: _rows[w]!.length};
+    final from = _weekday;
+    final targets = await showTiffinSheet<Set<int>>(
+      context,
+      title: 'Copy ${_weekdayLong[from - 1]} to',
+      selfScrolling: true,
+      bodyBuilder: (_) => _CopySheet(from: from, counts: counts),
     );
     if (targets == null || targets.isEmpty || !mounted) return;
-    final copied = copyWeekday(_inputs(), _weekday, targets);
+    final copied = copyWeekday(_inputs(), from, targets);
     setState(() {
       _disposeRows();
       for (final w in _rows.keys) {
@@ -594,43 +801,14 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
       }
       _revalidate();
     });
-  }
-
-  void _applyPreset(String presetKey) {
-    final currentInputs = _inputs();
-    final sourceDay = _weekday;
-    Set<int> targetDays = {};
-
-    if (presetKey == 'mon_fri') {
-      targetDays = {1, 2, 3, 4, 5}..remove(sourceDay);
-    } else if (presetKey == 'mon_sat') {
-      targetDays = {1, 2, 3, 4, 5, 6}..remove(sourceDay);
-    } else if (presetKey == 'all') {
-      targetDays = {1, 2, 3, 4, 5, 6, 7}..remove(sourceDay);
-    }
-
-    if (targetDays.isNotEmpty) {
-      final copied = copyWeekday(currentInputs, sourceDay, targetDays);
-      setState(() {
-        _disposeRows();
-        for (final w in _rows.keys) {
-          _rows[w] = [
-            for (final s in copied[w] ?? const <SlotInput>[])
-              _SlotRow(s.name, s.minutes, s.enabled),
-          ];
-        }
-        _revalidate();
-      });
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Applied ${_weekdayLong[sourceDay - 1]}\'s schedule to selected days.',
-            ),
-          ),
-        );
-    }
+    final names = [
+      for (final w in (targets.toList()..sort())) _weekdayShort[w - 1],
+    ].join(', ');
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(content: Text('Copied to $names. Save to keep the changes.')),
+      );
   }
 
   void _clearDay() {
@@ -644,7 +822,9 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
-        SnackBar(content: Text('Cleared all meals for ${_weekdayLong[_weekday - 1]}')),
+        SnackBar(
+          content: Text('Cleared all meals for ${_weekdayLong[_weekday - 1]}'),
+        ),
       );
   }
 
@@ -677,199 +857,92 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final rows = _rows[_weekday]!;
+    final motion = tiffinMotion(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Quick Presets Selector
-        Text(
-          'Quick Schedule Presets',
-          style: AppText.caption(p.muted).copyWith(fontWeight: FontWeight.w600),
+        // Day selector: one row, selected day is a solid fill with a check-free
+        // high-contrast label; the count shows what each day already holds.
+        Row(
+          children: [
+            for (var w = 1; w <= 7; w++)
+              Expanded(
+                child: _DayChip(
+                  key: ValueKey('tiffin-weekday-$w'),
+                  label: _weekdayShort[w - 1],
+                  fullName: _weekdayLong[w - 1],
+                  count: _rows[w]!.length,
+                  selected: _weekday == w,
+                  onTap: _busy ? null : () => setState(() => _weekday = w),
+                ),
+              ),
+          ],
         ),
-        const SizedBox(height: AppSpacing.xs),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  _weekdayLong[_weekday - 1],
+                  style: TextStyle(
+                    color: p.ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            Text(
+              '${rows.length} meal${rows.length == 1 ? '' : 's'}',
+              style: TextStyle(color: p.muted, fontSize: 14),
+            ),
+            if (rows.isNotEmpty)
+              TextButton(
+                key: const ValueKey('tiffin-slot-clear'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, TiffinTokens.minTap),
+                  foregroundColor: p.expense,
+                ),
+                onPressed: _busy ? null : _clearDay,
+                child: const Text('Clear day'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        AnimatedSize(
+          duration: motion,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ActionChip(
-                avatar: const Icon(Icons.flash_on_rounded, size: 14),
-                label: const Text('Mon–Fri'),
-                onPressed: _busy ? null : () => _applyPreset('mon_fri'),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              ActionChip(
-                avatar: const Icon(Icons.flash_on_rounded, size: 14),
-                label: const Text('Mon–Sat'),
-                onPressed: _busy ? null : () => _applyPreset('mon_sat'),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              ActionChip(
-                avatar: const Icon(Icons.flash_on_rounded, size: 14),
-                label: const Text('All 7 Days'),
-                onPressed: _busy ? null : () => _applyPreset('all'),
-              ),
+              if (rows.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: tiffinSurface(p),
+                  child: Text(
+                    'No meals on ${_weekdayLong[_weekday - 1]}. Add one below, or copy another day.',
+                    key: const ValueKey('tiffin-slots-empty'),
+                    style: TextStyle(color: p.muted, fontSize: 15, height: 1.4),
+                  ),
+                ),
+              for (var i = 0; i < rows.length; i++) _slotCard(p, rows, i),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-
-        // Weekday Day Selector Chips with Meal Count Badges & High Contrast Styles
-        Wrap(
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
-          children: [
-            for (var w = 1; w <= 7; w++)
-              ChoiceChip(
-                key: ValueKey('tiffin-weekday-$w'),
-                label: Text(
-                  '${_weekdayShort[w - 1]} (${_rows[w]?.length ?? 0})',
-                  style: TextStyle(
-                    color: _weekday == w ? p.onPrimary : p.ink,
-                    fontWeight: _weekday == w ? FontWeight.bold : FontWeight.w500,
-                  ),
-                ),
-                selected: _weekday == w,
-                selectedColor: p.primary,
-                backgroundColor: p.surface2,
-                checkmarkColor: p.onPrimary,
-                showCheckmark: false,
-                onSelected: _busy ? null : (_) => setState(() => _weekday = w),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              _weekdayLong[_weekday - 1],
-              style: AppText.bodyStrong(p.ink).copyWith(fontSize: 16),
-            ),
-            Row(
-              children: [
-                Text(
-                  '${rows.length} meal${rows.length == 1 ? '' : 's'}',
-                  style: AppText.caption(p.muted),
-                ),
-                if (rows.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  TextButton.icon(
-                    onPressed: _busy ? null : _clearDay,
-                    icon: Icon(Icons.clear_all_rounded, size: 16, color: p.expense),
-                    label: Text('Clear day', style: TextStyle(color: p.expense, fontSize: 12)),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-
-        if (rows.isEmpty)
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: p.surface2,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Center(
-              child: Text(
-                'No meals configured for ${_weekdayLong[_weekday - 1]} (0 meals).',
-                key: const ValueKey('tiffin-slots-empty'),
-                style: AppText.caption(p.muted),
-              ),
-            ),
-          ),
-
-        // Responsive Meal Cards with Full-Width Inputs
-        for (var i = 0; i < rows.length; i++)
-          Container(
-            key: rows[i].key,
-            margin: const EdgeInsets.only(top: AppSpacing.sm),
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: p.surface2,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              border: Border.all(color: p.muted.withValues(alpha: 0.15)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: ValueKey('tiffin-slot-name-$_weekday-$i'),
-                        controller: rows[i].name,
-                        enabled: !_busy,
-                        maxLength: maxSlotNameLength,
-                        decoration: appFieldDecoration(p, hint: 'Meal name e.g. Lunch')
-                            .copyWith(counterText: ''),
-                        onChanged: (_) => setState(_revalidate),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    IconButton(
-                      key: ValueKey('tiffin-slot-remove-$_weekday-$i'),
-                      tooltip: 'Remove meal',
-                      icon: Icon(Icons.delete_outline_rounded, color: p.expense),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() {
-                              rows.removeAt(i).name.dispose();
-                              _revalidate();
-                            }),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    OutlinedButton.icon(
-                      key: ValueKey('tiffin-slot-time-$_weekday-$i'),
-                      icon: const Icon(Icons.access_time_rounded, size: 16),
-                      onPressed: _busy ? null : () => _pickTime(rows[i]),
-                      label: Text(_fmt(rows[i].minutes)),
-                    ),
-                    Row(
-                      children: [
-                        Text(
-                          rows[i].enabled ? 'Enabled' : 'Disabled',
-                          style: AppText.caption(
-                            rows[i].enabled ? p.primary : p.muted,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Switch(
-                          key: ValueKey('tiffin-slot-enabled-$_weekday-$i'),
-                          value: rows[i].enabled,
-                          onChanged: _busy
-                              ? null
-                              : (v) => setState(() {
-                                  rows[i].enabled = v;
-                                  _revalidate();
-                                }),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-        const SizedBox(height: AppSpacing.md),
-
-        // Action Buttons Row: Add Meal & Copy Schedule
+        const SizedBox(height: 16),
         Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
                 key: const ValueKey('tiffin-slot-add'),
-                icon: const Icon(Icons.add_rounded, size: 18),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(TiffinTokens.minTap),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 20),
                 label: const Text('Add meal'),
                 onPressed: _busy
                     ? null
@@ -879,138 +952,368 @@ class _TiffinScheduleEditorState extends State<TiffinScheduleEditor> {
                       }),
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
+            const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton.icon(
                 key: const ValueKey('tiffin-slot-copy'),
-                icon: const Icon(Icons.copy_all_rounded, size: 18),
-                label: const Text('Copy to...'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(TiffinTokens.minTap),
+                ),
+                icon: const Icon(Icons.copy_all_rounded, size: 20),
+                label: const Text('Copy to…'),
                 onPressed: _busy ? null : _copy,
               ),
             ),
           ],
         ),
-
-        const SizedBox(height: AppSpacing.md),
-
-        OutlinedButton.icon(
+        const SizedBox(height: 24),
+        Text('Applies from', style: TextStyle(color: p.muted, fontSize: 13)),
+        const SizedBox(height: 8),
+        _DateField(
           key: const ValueKey('tiffin-effective-from'),
-          icon: const Icon(Icons.event_available_rounded, size: 18),
-          onPressed: _busy
+          label: 'Effective from',
+          value: _prettyDate(_effectiveFrom),
+          onTap: _busy
               ? null
               : () async {
                   final d = await _pickDate(context, _effectiveFrom);
                   if (d != null && mounted) setState(() => _effectiveFrom = d);
                 },
-          label: Text('Effective from $_effectiveFrom'),
         ),
-
         _errorText(context, _error, const ValueKey('tiffin-schedule-error')),
-        _errorText(context, _saveError, const ValueKey('tiffin-schedule-save-error')),
-        const SizedBox(height: AppSpacing.lg),
-
-        PrimaryButton(
+        _errorText(
+          context,
+          _saveError,
+          const ValueKey('tiffin-schedule-save-error'),
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
           key: const ValueKey('tiffin-schedule-save'),
-          label: 'Save schedule',
-          loading: _busy,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: _busy ? null : _save,
+          child: _busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Save schedule'),
+        ),
+      ],
+    );
+  }
+
+  Widget _slotCard(AppPalette p, List<_SlotRow> rows, int i) {
+    final row = rows[i];
+    return Container(
+      key: row.key,
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: tiffinSurface(p),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: ValueKey('tiffin-slot-name-$_weekday-$i'),
+            controller: row.name,
+            enabled: !_busy,
+            maxLength: maxSlotNameLength,
+            style: _fieldText,
+            textInputAction: TextInputAction.done,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: _field(
+              p,
+              label: 'Meal name',
+              hint: 'e.g. Lunch',
+            ).copyWith(counterText: ''),
+            onChanged: (_) => setState(_revalidate),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: ValueKey('tiffin-slot-time-$_weekday-$i'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(TiffinTokens.minTap),
+                  ),
+                  icon: const Icon(Icons.schedule_rounded, size: 18),
+                  onPressed: _busy ? null : () => _pickTime(row),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(_fmt(row.minutes)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        row.enabled ? 'Enabled' : 'Disabled',
+                        style: TextStyle(
+                          color: row.enabled ? p.ink : p.muted,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Switch(
+                      key: ValueKey('tiffin-slot-enabled-$_weekday-$i'),
+                      value: row.enabled,
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(() {
+                              row.enabled = v;
+                              _revalidate();
+                            }),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: ValueKey('tiffin-slot-remove-$_weekday-$i'),
+              style: TextButton.styleFrom(
+                foregroundColor: p.expense,
+                minimumSize: const Size(48, TiffinTokens.minTap),
+              ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 20),
+              label: const Text('Remove meal'),
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      rows.removeAt(i).name.dispose();
+                      _revalidate();
+                    }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  const _DayChip({
+    super.key,
+    required this.label,
+    required this.fullName,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label, fullName;
+  final int count;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final fg = selected ? p.onPrimary : p.ink;
+    final sub = selected ? p.onPrimary : p.muted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$fullName, $count meal${count == 1 ? '' : 's'}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TiffinTokens.rControl),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: tiffinMotion(context),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 60),
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected ? p.primary : p.surface,
+            borderRadius: BorderRadius.circular(TiffinTokens.rControl),
+            border: Border.all(color: selected ? p.primary : tiffinHairline(p)),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                count == 0 ? '–' : '$count',
+                style: TextStyle(color: sub, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Day picker for Copy: presets, one row per other day showing what it holds
+/// now, and a footer that stays visible.
+class _CopySheet extends StatefulWidget {
+  const _CopySheet({required this.from, required this.counts});
+
+  final int from;
+  final Map<int, int> counts;
+
+  @override
+  State<_CopySheet> createState() => _CopySheetState();
+}
+
+class _CopySheetState extends State<_CopySheet> {
+  final Set<int> _targets = {};
+
+  void _set(Set<int> days) => setState(() {
+    _targets
+      ..clear()
+      ..addAll(days..remove(widget.from));
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final n = widget.counts[widget.from] ?? 0;
+    final others = [
+      for (var w = 1; w <= 7; w++)
+        if (w != widget.from) w,
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              TiffinTokens.page,
+              0,
+              TiffinTokens.page,
+              16,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${_weekdayLong[widget.from - 1]} has $n meal${n == 1 ? '' : 's'}. '
+                  'Chosen days will be replaced with the same meals.',
+                  style: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _Preset(
+                      label: 'Mon–Fri',
+                      onTap: () => _set({1, 2, 3, 4, 5}),
+                    ),
+                    _Preset(
+                      label: 'Mon–Sat',
+                      onTap: () => _set({1, 2, 3, 4, 5, 6}),
+                    ),
+                    _Preset(label: 'Weekend', onTap: () => _set({6, 7})),
+                    _Preset(
+                      label: 'All days',
+                      onTap: () => _set({1, 2, 3, 4, 5, 6, 7}),
+                    ),
+                    _Preset(label: 'Clear', onTap: () => _set({})),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (final w in others)
+                  CheckboxListTile(
+                    key: ValueKey('tiffin-copy-$w'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      _weekdayLong[w - 1],
+                      style: TextStyle(color: p.ink, fontSize: 16),
+                    ),
+                    subtitle: Text(
+                      _targets.contains(w)
+                          ? 'Will have $n meal${n == 1 ? '' : 's'} (now ${widget.counts[w] ?? 0})'
+                          : 'Now ${widget.counts[w] ?? 0} meal${(widget.counts[w] ?? 0) == 1 ? '' : 's'}',
+                      style: TextStyle(
+                        color: _targets.contains(w) ? p.primary : p.muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                    value: _targets.contains(w),
+                    onChanged: (v) => setState(
+                      () => v == true ? _targets.add(w) : _targets.remove(w),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        _SheetFooter(
+          cancelKey: const ValueKey('tiffin-copy-cancel'),
+          actionKey: const ValueKey('tiffin-copy-apply'),
+          actionLabel: _targets.isEmpty
+              ? 'Choose days'
+              : 'Copy to ${_targets.length} day${_targets.length == 1 ? '' : 's'}',
+          onCancel: () => Navigator.pop(context),
+          onAction: _targets.isEmpty
+              ? null
+              : () => Navigator.pop(context, Set<int>.of(_targets)),
         ),
       ],
     );
   }
 }
 
-class _CopyDialog extends StatefulWidget {
-  const _CopyDialog({required this.from});
-
-  final int from;
-
-  @override
-  State<_CopyDialog> createState() => _CopyDialogState();
-}
-
-class _CopyDialogState extends State<_CopyDialog> {
-  final Set<int> _targets = {};
-
-  void _selectAll() {
-    setState(() {
-      _targets.addAll({1, 2, 3, 4, 5, 6, 7}..remove(widget.from));
-    });
-  }
-
-  void _selectWeekdays() {
-    setState(() {
-      _targets.clear();
-      _targets.addAll({1, 2, 3, 4, 5}..remove(widget.from));
-    });
-  }
-
-  void _clearSelection() {
-    setState(() {
-      _targets.clear();
-    });
-  }
+class _Preset extends StatelessWidget {
+  const _Preset({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-
-    return AlertDialog(
-      title: Text('Copy ${_weekdayLong[widget.from - 1]}\'s Schedule'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Select destination days to receive this schedule:',
-              style: AppText.caption(p.muted),
+    return Semantics(
+      button: true,
+      label: 'Select $label',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TiffinTokens.rControl),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: TiffinTokens.minTap,
+            minWidth: TiffinTokens.minTap,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: tiffinSurface(p, radius: TiffinTokens.rControl),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: p.ink,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.xs,
-              children: [
-                TextButton(
-                  onPressed: _selectWeekdays,
-                  child: const Text('Mon–Fri'),
-                ),
-                TextButton(
-                  onPressed: _selectAll,
-                  child: const Text('Select All'),
-                ),
-                TextButton(
-                  onPressed: _clearSelection,
-                  child: Text('Clear', style: TextStyle(color: p.expense)),
-                ),
-              ],
-            ),
-            const Divider(),
-            for (var w = 1; w <= 7; w++)
-              if (w != widget.from)
-                CheckboxListTile(
-                  key: ValueKey('tiffin-copy-$w'),
-                  title: Text(_weekdayLong[w - 1]),
-                  value: _targets.contains(w),
-                  activeColor: p.primary,
-                  onChanged: (v) => setState(
-                    () => v == true ? _targets.add(w) : _targets.remove(w),
-                  ),
-                ),
-          ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          key: const ValueKey('tiffin-copy-cancel'),
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const ValueKey('tiffin-copy-apply'),
-          onPressed: _targets.isEmpty ? null : () => Navigator.pop(context, _targets),
-          child: const Text('Copy Schedule'),
-        ),
-      ],
     );
   }
 }

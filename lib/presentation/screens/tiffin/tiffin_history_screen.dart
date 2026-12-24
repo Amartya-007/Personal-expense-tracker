@@ -74,7 +74,12 @@ class TiffinHistoryScreen extends ConsumerWidget {
       meals: meals,
       actualMinutes: actual,
       onStatus:
-          (meal, status, {int? actualMinutes, bool clearRememberedTime = false}) async {
+          (
+            meal,
+            status, {
+            int? actualMinutes,
+            bool clearRememberedTime = false,
+          }) async {
             final ok = await tiffin.setStatus(
               date: date,
               slotKey: meal.slotKey,

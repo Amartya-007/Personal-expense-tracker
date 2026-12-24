@@ -69,31 +69,37 @@ class HomeScreen extends ConsumerWidget {
       backgroundColor: p.background,
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          color: p.primary,
-          onRefresh: refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              18,
-              AppSpacing.lg,
-              18,
-              MediaQuery.of(context).padding.bottom + 130,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: RefreshIndicator(
+              color: p.primary,
+              onRefresh: refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  AppSpacing.lg,
+                  18,
+                  MediaQuery.of(context).padding.bottom + 130,
+                ),
+                children: const [
+                  _HeaderSection(),
+                  SizedBox(height: AppSpacing.lg),
+                  _HeroCardSection(),
+                  SizedBox(height: 14),
+                  _AttentionZone(),
+                  _ThisMonthStrip(),
+                  _KhataSummarySection(),
+                  SizedBox(height: AppSpacing.xl),
+                  _RecentTransactionsSection(),
+                  SizedBox(height: AppSpacing.xl),
+                  _UpcomingRecurringSection(),
+                  _InsightsSection(),
+                ],
+              ),
             ),
-            children: const [
-              _HeaderSection(),
-              SizedBox(height: AppSpacing.lg),
-              _HeroCardSection(),
-              SizedBox(height: 14),
-              _AttentionZone(),
-              _ThisMonthStrip(),
-              _KhataSummarySection(),
-              SizedBox(height: AppSpacing.xl),
-              _RecentTransactionsSection(),
-              SizedBox(height: AppSpacing.xl),
-              _UpcomingRecurringSection(),
-              _InsightsSection(),
-            ],
           ),
         ),
       ),
@@ -133,8 +139,7 @@ class _HeaderSection extends ConsumerWidget {
                 const SizedBox(height: 2),
                 Text(
                   userName.isEmpty ? 'Welcome back' : userName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: AppText.display(p.ink),
                 ),
               ],
@@ -152,7 +157,7 @@ class _HeroCardSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accountsAsync = ref.watch(accountListProvider);
-    final overview = ref.watch(homeOverviewProvider);
+    final totalBalance = ref.watch(homeOverviewProvider.select((o) => o.totalBalance));
 
     return FadeSlideIn(
       index: 1,
@@ -163,7 +168,7 @@ class _HeroCardSection extends ConsumerWidget {
         onRetry: () => ref.read(accountListProvider.notifier).loadAccounts(),
         builder: (accounts) => _HeroCard(
           accounts: accounts,
-          total: overview.totalBalance,
+          total: totalBalance,
           onEditAccount: (acc) => editAccountBalance(context, ref, acc),
         ),
       ),
@@ -176,10 +181,9 @@ class _AttentionZone extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final overview = ref.watch(homeOverviewProvider);
-    final smsCount = overview.pendingSmsCount;
-    final billsDue = overview.billsDueCount;
-    final exceededBudgets = overview.exceededBudgets;
+    final smsCount = ref.watch(homeOverviewProvider.select((o) => o.pendingSmsCount));
+    final billsDue = ref.watch(homeOverviewProvider.select((o) => o.billsDueCount));
+    final exceededBudgets = ref.watch(homeOverviewProvider.select((o) => o.exceededBudgets));
 
     if (smsCount == 0 && billsDue == 0 && exceededBudgets.isEmpty) {
       return const SizedBox.shrink();
@@ -270,6 +274,7 @@ class _KhataSummarySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
+    final isMasked = ref.watch(privacyModeProvider);
     final summaryAsync = ref.watch(khataSummaryProvider);
 
     return summaryAsync.when(
@@ -321,13 +326,24 @@ class _KhataSummarySection extends ConsumerWidget {
                                   .copyWith(fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              "Get: ${CurrencyFormatter.format(summary.totalReceivable)} · Give: ${CurrencyFormatter.format(summary.totalPayable)}",
-                              style: AppText.caption(p.muted),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  'Get: ${CurrencyFormatter.format(summary.totalReceivable, isMasked: isMasked)}',
+                                  style: AppText.amount(p.income, size: 12),
+                                ),
+                                Text(
+                                  'Give: ${CurrencyFormatter.format(summary.totalPayable, isMasked: isMasked)}',
+                                  style: AppText.amount(p.expense, size: 12),
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(width: 6),
                       Icon(
                         Icons.chevron_right_rounded,
                         color: p.muted,
@@ -480,6 +496,7 @@ class _UpcomingRecurringSection extends ConsumerWidget {
               final dateFormat = DateFormat('d MMM');
               final now = DateTime.now();
               final today = DateTime(now.year, now.month, now.day);
+              final isMasked = ref.watch(privacyModeProvider);
               return SettingsGroup(
                 children: [
                   for (final r in list.take(3))
@@ -488,9 +505,17 @@ class _UpcomingRecurringSection extends ConsumerWidget {
                       title: r.name,
                       subtitle:
                           '${r.nextDueDate.isBefore(today) ? 'Overdue' : 'Due'} ${dateFormat.format(r.nextDueDate)} · ${r.frequency}',
-                      trailing: Text(
-                        CurrencyFormatter.format(r.amount),
-                        style: AppText.bodyStrong(p.expense),
+                      trailing: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          CurrencyFormatter.format(
+                            r.amount,
+                            isMasked: isMasked,
+                          ),
+                          maxLines: 1,
+                          style: AppText.amount(p.expense, size: 14),
+                        ),
                       ),
                       onTap: () => _showRecurringActionSheet(context, ref, r),
                     ),
@@ -606,11 +631,22 @@ class _ThisMonthStrip extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
-                      Text('THIS MONTH', style: AppText.overline(p.muted)),
-                      const Spacer(),
-                      Text(
-                        DateFormat('MMMM').format(DateTime.now()),
-                        style: AppText.caption(p.muted),
+                      Expanded(
+                        child: Text(
+                          'THIS MONTH',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.overline(p.muted),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          DateFormat('MMMM').format(DateTime.now()),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption(p.muted),
+                        ),
                       ),
                       Icon(
                         Icons.chevron_right_rounded,
@@ -799,15 +835,13 @@ class _BudgetAlertCard extends ConsumerWidget {
               children: [
                 Text(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: AppText.bodyStrong(p.ink),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: AppText.caption(p.expense),
                 ),
               ],
@@ -914,15 +948,13 @@ class _BillsDueAttentionCard extends StatelessWidget {
               children: [
                 Text(
                   '$count ${count == 1 ? 'bill' : 'bills'} due or overdue',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: AppText.bodyStrong(p.ink),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'Tap to review upcoming payments',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: AppText.caption(p.muted),
                 ),
               ],

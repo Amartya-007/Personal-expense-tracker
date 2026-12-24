@@ -250,60 +250,67 @@ class _BudgetListScreenState extends ConsumerState<BudgetListScreen> {
       backgroundColor: p.background,
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          color: p.primary,
-          onRefresh: () => ref.read(budgetListProvider.notifier).loadBudgets(),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(
-              18,
-              AppSpacing.lg,
-              18,
-              MediaQuery.of(context).padding.bottom + 130,
-            ),
-            children: [
-              FadeSlideIn(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Budgets', style: AppText.display(p.ink)),
-                    IconSquareButton(
-                      icon: Icons.add,
-                      size: 40,
-                      onTap: () => _createBudget(all),
-                      semanticLabel: 'Create budget',
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: RefreshIndicator(
+              color: p.primary,
+              onRefresh: () =>
+                  ref.read(budgetListProvider.notifier).loadBudgets(),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  AppSpacing.lg,
+                  18,
+                  MediaQuery.of(context).padding.bottom + 130,
+                ),
+                children: [
+                  FadeSlideIn(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Budgets', style: AppText.display(p.ink)),
+                        IconSquareButton(
+                          icon: Icons.add,
+                          size: 40,
+                          onTap: () => _createBudget(all),
+                          semanticLabel: 'Create budget',
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FadeSlideIn(
+                    index: 1,
+                    child: PillChips(
+                      options: const ['Weekly', 'Monthly', 'Yearly'],
+                      selected: _period[0].toUpperCase() + _period.substring(1),
+                      onSelected: (label) =>
+                          setState(() => _period = label.toLowerCase()),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  FadeSlideIn(
+                    index: 2,
+                    child: AsyncSection<List<BudgetModel>>(
+                      value: budgetsAsync,
+                      skeletonHeight: 150,
+                      errorLabel: 'Could not load budgets',
+                      onRetry: () =>
+                          ref.read(budgetListProvider.notifier).loadBudgets(),
+                      builder: (budgets) {
+                        final list = budgets
+                            .where((b) => b.period == _period)
+                            .toList();
+                        return _buildContent(p, list, budgets, noun);
+                      },
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: AppSpacing.lg),
-              FadeSlideIn(
-                index: 1,
-                child: PillChips(
-                  options: const ['Weekly', 'Monthly', 'Yearly'],
-                  selected: _period[0].toUpperCase() + _period.substring(1),
-                  onSelected: (label) =>
-                      setState(() => _period = label.toLowerCase()),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              FadeSlideIn(
-                index: 2,
-                child: AsyncSection<List<BudgetModel>>(
-                  value: budgetsAsync,
-                  skeletonHeight: 150,
-                  errorLabel: 'Could not load budgets',
-                  onRetry: () =>
-                      ref.read(budgetListProvider.notifier).loadBudgets(),
-                  builder: (budgets) {
-                    final list = budgets
-                        .where((b) => b.period == _period)
-                        .toList();
-                    return _buildContent(p, list, budgets, noun);
-                  },
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -407,8 +414,7 @@ class _BudgetListScreenState extends ConsumerState<BudgetListScreen> {
                     const SizedBox(height: 2),
                     Text(
                       'of ${CurrencyFormatter.format(totalLimit, isMasked: isMasked)} budgeted',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: AppText.caption(p.muted),
                     ),
                   ],

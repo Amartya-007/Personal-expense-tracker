@@ -1,0 +1,10 @@
+rust_input: crate::api
+rust_root: rust
+dart_output: lib/src/rust
+dart_entrypoint_class_name: RustLib
+web: false
+dart_fix: false
+dart_format: false
+rust_format: false
+stop_on_error: true
+deps_check: false

@@ -8,20 +8,6 @@ import '../../core/utils/money.dart';
 import '../../data/models/analytics_summary_model.dart';
 import '../../data/models/spending_forecast_model.dart';
 
-/// Expense rows as (category_id, date, amt): each unsplit expense once, and
-/// each split line of a split expense. Money columns are paise.
-const String _expenseLinesSql = '''
-  SELECT t.category_id AS category_id, t.date AS date, t.amount AS amt
-  FROM transactions t
-  WHERE t.type = 'expense' AND t.deleted_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM transaction_splits x WHERE x.transaction_id = t.id)
-  UNION ALL
-  SELECT s.category_id, t.date, s.amount
-  FROM transaction_splits s
-  INNER JOIN transactions t ON s.transaction_id = t.id
-  WHERE t.type = 'expense' AND t.deleted_at IS NULL
-''';
-
 /// Rupees from a paise SQL value; null (empty SUM) is 0.
 double _rupees(Object? paise) => Money.rupeesFromDb(paise) ?? 0.0;
 
@@ -66,13 +52,24 @@ class AnalyticsService {
             cat.icon as category_icon,
             cat.color as category_color,
             SUM(sub.amt) as total_amount
-          FROM ($_expenseLinesSql) sub
+          FROM (
+            SELECT t.category_id AS category_id, t.date AS date, t.amount AS amt
+            FROM transactions t
+            WHERE t.type = 'expense' AND t.deleted_at IS NULL
+              AND t.date >= ? AND t.date <= ?
+              AND NOT EXISTS (SELECT 1 FROM transaction_splits x WHERE x.transaction_id = t.id)
+            UNION ALL
+            SELECT s.category_id, t.date, s.amount
+            FROM transaction_splits s
+            INNER JOIN transactions t ON s.transaction_id = t.id
+            WHERE t.type = 'expense' AND t.deleted_at IS NULL
+              AND t.date >= ? AND t.date <= ?
+          ) sub
           LEFT JOIN categories cat ON sub.category_id = cat.id
-          WHERE sub.date >= ? AND sub.date <= ?
           GROUP BY COALESCE(cat.id, 'uncategorized')
           ORDER BY total_amount DESC
         ''',
-          [startMs, endMs],
+          [startMs, endMs, startMs, endMs],
         );
 
         final categoryBreakdown = <CategorySpending>[];
@@ -168,18 +165,46 @@ class AnalyticsService {
   ) async {
     if (windows.isEmpty) return const [];
     final db = await _dbHelper.database;
+    var minStart = windows.first.start.millisecondsSinceEpoch;
+    var maxEnd = windows.first.end.millisecondsSinceEpoch;
+    for (final w in windows) {
+      final s = w.start.millisecondsSinceEpoch;
+      final e = w.end.millisecondsSinceEpoch;
+      if (s < minStart) minStart = s;
+      if (e > maxEnd) maxEnd = e;
+    }
+
     final cols = [
       for (var i = 0; i < windows.length; i++)
         'SUM(CASE WHEN date >= ? AND date <= ? THEN amt END) AS w$i',
     ];
     final res = await db.rawQuery(
-      'SELECT ${cols.join(', ')} FROM ($_expenseLinesSql) WHERE category_id = ?',
+      '''
+      SELECT ${cols.join(', ')} FROM (
+        SELECT t.category_id AS category_id, t.date AS date, t.amount AS amt
+        FROM transactions t
+        WHERE t.type = 'expense' AND t.deleted_at IS NULL
+          AND t.category_id = ? AND t.date >= ? AND t.date <= ?
+          AND NOT EXISTS (SELECT 1 FROM transaction_splits x WHERE x.transaction_id = t.id)
+        UNION ALL
+        SELECT s.category_id, t.date, s.amount
+        FROM transaction_splits s
+        INNER JOIN transactions t ON s.transaction_id = t.id
+        WHERE t.type = 'expense' AND t.deleted_at IS NULL
+          AND s.category_id = ? AND t.date >= ? AND t.date <= ?
+      )
+      ''',
       [
         for (final w in windows) ...[
           w.start.millisecondsSinceEpoch,
           w.end.millisecondsSinceEpoch,
         ],
         categoryId,
+        minStart,
+        maxEnd,
+        categoryId,
+        minStart,
+        maxEnd,
       ],
     );
     final row = res.first;

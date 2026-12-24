@@ -101,7 +101,7 @@ class BudgetRow extends ConsumerWidget {
                       child: Text(
                         '${CurrencyFormatter.format(b.spentAmount, isMasked: isMasked)} / ${CurrencyFormatter.format(b.amount, isMasked: isMasked)}',
                         maxLines: 1,
-                        style: AppText.body(p.ink),
+                        style: AppText.amount(p.ink, size: 13),
                       ),
                     ),
                   ),

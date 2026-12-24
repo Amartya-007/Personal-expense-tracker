@@ -134,6 +134,12 @@ class TiffinNotifier extends StateNotifier<AsyncValue<TiffinState>> {
 
   void selectDate(String date) {
     _selected = date;
+    if (!date.startsWith(_month)) {
+      // Navigation across a month edge (week strip): load that month.
+      _month = date.substring(0, 7);
+      reload();
+      return;
+    }
     final snap = _snapshot;
     if (snap != null) state = AsyncValue.data(_build(snap));
   }

@@ -142,7 +142,7 @@ class ExpenseGroupRepository {
     );
   }
 
-  /// Fetches all expense groups with their member counts.
+  /// Fetches all expense groups with their active (non-archived) member counts.
   Future<List<ExpenseGroupModel>> getGroups({
     bool includeArchived = false,
   }) async {
@@ -152,15 +152,35 @@ class ExpenseGroupRepository {
     final rows = await db.rawQuery('''
       SELECT 
         g.*,
-        COUNT(m.person_id) AS member_count
+        COUNT(p.id) AS member_count
       FROM expense_groups g
       LEFT JOIN group_members m ON g.id = m.group_id
+      LEFT JOIN khata_people p ON m.person_id = p.id AND p.is_archived = 0
       ${where != null ? 'WHERE $where' : ''}
       GROUP BY g.id
       ORDER BY g.updated_at DESC, g.name ASC
     ''');
 
     return rows.map((r) => ExpenseGroupModel.fromMap(r)).toList();
+  }
+
+  /// Counts how many expense splits in [groupId] reference [personId] as a
+  /// participant or payer.
+  Future<int> getMemberSplitCount(String groupId, String personId) async {
+    final db = await _dbHelper.database;
+    return Sqflite.firstIntValue(
+          await db.rawQuery(
+            '''
+            SELECT COUNT(DISTINCT s.id)
+            FROM expense_splits s
+            LEFT JOIN split_participants sp ON s.id = sp.split_id
+            WHERE s.group_id = ?
+              AND (s.payer_person_id = ? OR sp.person_id = ?)
+            ''',
+            [groupId, personId, personId],
+          ),
+        ) ??
+        0;
   }
 
   /// Gets a single group by ID including its populated members list.

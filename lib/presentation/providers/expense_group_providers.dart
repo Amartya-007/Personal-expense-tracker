@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/expense_group_model.dart';
 import '../../data/repositories/expense_group_repository.dart';
+import 'khata_providers.dart';
 
 final expenseGroupRepositoryProvider = Provider<ExpenseGroupRepository>((ref) {
   return ExpenseGroupRepository();
@@ -91,6 +92,9 @@ class ExpenseGroupController extends StateNotifier<AsyncValue<void>> {
     try {
       await _repo.addMembers(groupId, personIds);
       _invalidateAll(groupId);
+      for (final id in personIds) {
+        _ref.invalidate(khataPersonGroupsProvider(id));
+      }
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {
@@ -104,6 +108,7 @@ class ExpenseGroupController extends StateNotifier<AsyncValue<void>> {
     try {
       await _repo.removeMember(groupId, personId);
       _invalidateAll(groupId);
+      _ref.invalidate(khataPersonGroupsProvider(personId));
       state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {

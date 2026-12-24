@@ -31,6 +31,32 @@ class RecurringPaymentModel {
     required this.createdAt,
   });
 
+  RecurringPaymentModel copyWith({
+    String? name,
+    double? amount,
+    String? categoryId,
+    String? accountId,
+    String? frequency,
+    DateTime? nextDueDate,
+    bool? isActive,
+  }) {
+    return RecurringPaymentModel(
+      id: id,
+      name: name ?? this.name,
+      amount: amount ?? this.amount,
+      categoryId: categoryId ?? this.categoryId,
+      categoryName: categoryName,
+      accountId: accountId ?? this.accountId,
+      accountName: accountName,
+      paymentMethod: paymentMethod,
+      frequency: frequency ?? this.frequency,
+      nextDueDate: nextDueDate ?? this.nextDueDate,
+      isActive: isActive ?? this.isActive,
+      note: note,
+      createdAt: createdAt,
+    );
+  }
+
   Map<String, dynamic> toMap() {
     return {
       'id': id,

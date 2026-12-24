@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -10,6 +11,7 @@ import '../../../data/repositories/tiffin_repository.dart';
 import '../../../domain/tiffin/tiffin_dates.dart';
 import '../../../domain/tiffin/tiffin_types.dart';
 import '../../widgets/app_card.dart';
+import 'tiffin_design.dart';
 
 String _time(int minutes) {
   final h = minutes ~/ 60;
@@ -17,25 +19,11 @@ String _time(int minutes) {
   return '${h % 12 == 0 ? 12 : h % 12}:$m ${h < 12 ? 'AM' : 'PM'}';
 }
 
-String _statusLabel(MealStatus s) => switch (s) {
-  MealStatus.pending => 'Pending',
-  MealStatus.taken => 'Taken',
-  MealStatus.skipped => 'Skipped',
-  MealStatus.cancelled => 'Cancelled',
-};
+String _statusLabel(MealStatus s) => s.label;
 
-IconData _statusIcon(MealStatus s) => switch (s) {
-  MealStatus.pending => Icons.schedule,
-  MealStatus.taken => Icons.check_circle,
-  MealStatus.skipped => Icons.remove_circle_outline,
-  MealStatus.cancelled => Icons.cancel_outlined,
-};
+IconData _statusIcon(MealStatus s) => s.icon;
 
-Color _statusColor(AppPalette p, MealStatus s) => switch (s) {
-  MealStatus.taken => p.income,
-  MealStatus.cancelled => p.expense,
-  _ => p.muted,
-};
+Color _statusColor(AppPalette p, MealStatus s) => s.color(p);
 
 class TiffinHistoryList extends StatelessWidget {
   const TiffinHistoryList({
@@ -105,7 +93,9 @@ class TiffinHistoryList extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text(
-                DateFormat('MMMM yyyy').format(parseIsoDate(e.date)).toUpperCase(),
+                DateFormat('MMMM yyyy')
+                    .format(parseIsoDate(e.date))
+                    .toUpperCase(),
                 style: AppText.overline(p.muted),
               ),
             ),
@@ -242,10 +232,13 @@ class _FilterBar extends StatelessWidget {
           label: Text(
             filter.month == null
                 ? 'Month'
-                : DateFormat('MMM yyyy').format(parseIsoDate('${filter.month}-01')),
+                : DateFormat('MMM yyyy')
+                      .format(parseIsoDate('${filter.month}-01')),
             style: TextStyle(
               color: filter.month != null ? p.onPrimary : p.ink,
-              fontWeight: filter.month != null ? FontWeight.bold : FontWeight.normal,
+              fontWeight: filter.month != null
+                  ? FontWeight.bold
+                  : FontWeight.normal,
             ),
           ),
           selected: filter.month != null,
@@ -303,7 +296,9 @@ class _FilterBar extends StatelessWidget {
               filter.status == null ? 'Status' : _statusLabel(filter.status!),
               style: TextStyle(
                 color: filter.status != null ? p.onPrimary : p.ink,
-                fontWeight: filter.status != null ? FontWeight.bold : FontWeight.normal,
+                fontWeight: filter.status != null
+                    ? FontWeight.bold
+                    : FontWeight.normal,
               ),
             ),
             selected: filter.status != null,
@@ -338,7 +333,9 @@ class _FilterBar extends StatelessWidget {
                     : slotOptions[filter.slotKey] ?? filter.slotKey!,
                 style: TextStyle(
                   color: filter.slotKey != null ? p.onPrimary : p.ink,
-                  fontWeight: filter.slotKey != null ? FontWeight.bold : FontWeight.normal,
+                  fontWeight: filter.slotKey != null
+                      ? FontWeight.bold
+                      : FontWeight.normal,
                 ),
               ),
               selected: filter.slotKey != null,
@@ -378,7 +375,8 @@ class _EntryTile extends StatelessWidget {
       'Scheduled ${_time(e.scheduledMinutes)}',
       if (e.actualMinutes != null) 'Actual ${_time(e.actualMinutes!)}',
     ].join(' · ');
-    final label = '${e.slotName}, ${_statusLabel(e.status)}, $times'
+    final label =
+        '${e.slotName}, ${_statusLabel(e.status)}, $times'
         '${e.reason == null ? '' : ', reason ${e.reason}'}';
     return Semantics(
       label: label,
@@ -389,26 +387,29 @@ class _EntryTile extends StatelessWidget {
         onTap: onTap == null ? null : () => onTap!(e),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(_statusIcon(e.status), size: 20, color: color),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${e.slotName} · ${_statusLabel(e.status)}',
-                      style: AppText.bodyStrong(p.ink),
-                    ),
-                    Text(times, style: AppText.caption(p.muted)),
-                    if (e.reason != null && e.reason!.isNotEmpty)
-                      Text(e.reason!, style: AppText.caption(p.muted)),
-                  ],
+          child: AppCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(_statusIcon(e.status), size: 20, color: color),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${e.slotName} · ${_statusLabel(e.status)}',
+                        style: AppText.bodyStrong(p.ink),
+                      ),
+                      Text(times, style: AppText.caption(p.muted)),
+                      if (e.reason != null && e.reason!.isNotEmpty)
+                        Text(e.reason!, style: AppText.caption(p.muted)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

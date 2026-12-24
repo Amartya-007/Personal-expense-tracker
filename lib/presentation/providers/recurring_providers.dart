@@ -60,6 +60,11 @@ class RecurringListNotifier
     await loadRecurringPayments();
   }
 
+  Future<void> updateRecurringPayment(RecurringPaymentModel item) async {
+    await _repository.updateRecurringPayment(item);
+    await loadRecurringPayments();
+  }
+
   Future<void> processPaymentAction(
     RecurringPaymentModel item,
     String action,

@@ -1,4 +1,9 @@
 import 'dart:math' as math;
+
+import 'package:intl/intl.dart';
+
+import '../../../domain/tiffin/tiffin_dates.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_palette.dart';
@@ -7,7 +12,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../domain/tiffin/month_view.dart';
 import '../../../domain/tiffin/tiffin_types.dart';
-import '../../widgets/app_sheets.dart';
+import 'tiffin_design.dart';
 
 typedef TiffinStatusCallback = Future<void> Function(
   DayMeal meal,
@@ -48,17 +53,21 @@ class DayDetailSheet {
     required TiffinStatusCallback onStatus,
     required TiffinTimeCallback onActualTime,
   }) {
-    return AppBottomSheet.show<void>(
+    return showTiffinSheet<void>(
       context,
-      title: date,
-      builder: (_) => DayDetailContent(
-        date: date,
-        today: today,
-        hasPeriod: hasPeriod,
-        meals: meals,
-        actualMinutes: actualMinutes,
-        onStatus: onStatus,
-        onActualTime: onActualTime,
+      title: DateFormat('EEE, d MMM').format(parseIsoDate(date)),
+      selfScrolling: true,
+      bodyBuilder: (_) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: TiffinTokens.page),
+        child: DayDetailContent(
+          date: date,
+          today: today,
+          hasPeriod: hasPeriod,
+          meals: meals,
+          actualMinutes: actualMinutes,
+          onStatus: onStatus,
+          onActualTime: onActualTime,
+        ),
       ),
     );
   }
@@ -215,7 +224,10 @@ class _DayDetailContentState extends State<DayDetailContent> {
             if (widget.meals.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Text('No meals scheduled.', style: AppText.body(p.muted)),
+                child: Text(
+                  'No meals scheduled.',
+                  style: AppText.body(p.muted),
+                ),
               ),
             for (final meal in widget.meals) _mealTile(meal, p),
           ],
@@ -253,11 +265,13 @@ class _DayDetailContentState extends State<DayDetailContent> {
           if (actual != null)
             Row(
               children: [
-                Text(
-                  'Actual ${_fmt(actual)}'
-                  '${delta == null ? '' : ' · ${earlyLateLabel(delta)}'}',
-                  key: ValueKey('tiffin-actual-${meal.slotKey}'),
-                  style: AppText.caption(p.income),
+                Expanded(
+                  child: Text(
+                    'Actual ${_fmt(actual)}'
+                    '${delta == null ? '' : ' · ${earlyLateLabel(delta)}'}',
+                    key: ValueKey('tiffin-actual-${meal.slotKey}'),
+                    style: AppText.caption(p.income),
+                  ),
                 ),
                 IconButton(
                   key: ValueKey('tiffin-edit-time-${meal.slotKey}'),
@@ -278,7 +292,9 @@ class _DayDetailContentState extends State<DayDetailContent> {
                     _label(s),
                     style: TextStyle(
                       color: status == s ? p.onPrimary : p.ink,
-                      fontWeight: status == s ? FontWeight.bold : FontWeight.normal,
+                      fontWeight: status == s
+                          ? FontWeight.bold
+                          : FontWeight.normal,
                     ),
                   ),
                   selected: status == s,
@@ -286,7 +302,7 @@ class _DayDetailContentState extends State<DayDetailContent> {
                   backgroundColor: p.surface2,
                   checkmarkColor: p.onPrimary,
                   showCheckmark: false,
-                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
                   onSelected: enabled ? (_) => _setStatus(meal, s) : null,
                 ),
             ],

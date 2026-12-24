@@ -6,9 +6,10 @@ import '../../core/theme/app_palette.dart';
 import '../../core/utils/receipt_paths.dart';
 
 /// A receipt picture from a stored receipt path (relative, or a legacy
-/// absolute one). Resolves the path, shows an elegant loading placeholder,
-/// and decodes at drawing size ([decodeWidth] in logical pixels).
-class ReceiptImage extends StatelessWidget {
+/// absolute one). Caches path resolution and existence check so parent
+/// rebuilds do not flicker or repeat disk I/O. Decodes at drawing size
+/// ([decodeWidth] in logical pixels).
+class ReceiptImage extends StatefulWidget {
   final String storedPath;
   final double? width;
   final double? height;
@@ -27,15 +28,47 @@ class ReceiptImage extends StatelessWidget {
   });
 
   @override
+  State<ReceiptImage> createState() => _ReceiptImageState();
+}
+
+class _ReceiptImageState extends State<ReceiptImage> {
+  late Future<File?> _fileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _fileFuture = _resolveFile(widget.storedPath);
+  }
+
+  @override
+  void didUpdateWidget(covariant ReceiptImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.storedPath != widget.storedPath) {
+      _fileFuture = _resolveFile(widget.storedPath);
+    }
+  }
+
+  Future<File?> _resolveFile(String storedPath) async {
+    try {
+      final path = await ReceiptPaths.resolve(storedPath);
+      final file = File(path);
+      return await file.exists() ? file : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final cacheWidth = decodeWidth == null
+    final cacheWidth = widget.decodeWidth == null
         ? null
-        : (decodeWidth! * MediaQuery.devicePixelRatioOf(context)).round();
+        : (widget.decodeWidth! * MediaQuery.devicePixelRatioOf(context))
+              .round();
 
     final placeholder = Container(
-      width: width,
-      height: height,
+      width: widget.width,
+      height: widget.height,
       color: p.surface2,
       alignment: Alignment.center,
       child: SizedBox(
@@ -46,46 +79,39 @@ class ReceiptImage extends StatelessWidget {
     );
 
     final broken = Container(
-      width: width,
-      height: height,
+      width: widget.width,
+      height: widget.height,
       color: p.surface2,
       alignment: Alignment.center,
-      child: Icon(Icons.broken_image_outlined, color: iconColor ?? p.muted),
+      child: Icon(
+        Icons.broken_image_outlined,
+        color: widget.iconColor ?? p.muted,
+      ),
     );
 
-    return FutureBuilder<String>(
-      future: ReceiptPaths.resolve(storedPath),
+    return FutureBuilder<File?>(
+      future: _fileFuture,
       builder: (context, snap) {
-        if (!snap.hasData) {
+        if (snap.connectionState != ConnectionState.done) {
           return placeholder;
         }
-        final filePath = snap.data!;
-        final file = File(filePath);
-
-        return FutureBuilder<bool>(
-          future: file.exists(),
-          builder: (context, existsSnap) {
-            if (!existsSnap.hasData) {
-              return placeholder;
+        final file = snap.data;
+        if (file == null) {
+          return broken;
+        }
+        return Image.file(
+          file,
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
+          cacheWidth: cacheWidth,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (wasSynchronouslyLoaded || frame != null) {
+              return child;
             }
-            if (existsSnap.data != true) {
-              return broken;
-            }
-            return Image.file(
-              file,
-              width: width,
-              height: height,
-              fit: fit,
-              cacheWidth: cacheWidth,
-              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                if (wasSynchronouslyLoaded || frame != null) {
-                  return child;
-                }
-                return placeholder;
-              },
-              errorBuilder: (_, __, ___) => broken,
-            );
+            return placeholder;
           },
+          errorBuilder: (_, __, ___) => broken,
         );
       },
     );

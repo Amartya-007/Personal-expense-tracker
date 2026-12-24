@@ -316,6 +316,8 @@ class TransactionRepository {
     int offset = 0,
     DateTime? cursorDate,
     String? cursorId,
+    int? cursorAmount,
+    String? cursorTitle,
     String? type,
     String? accountId,
     List<String>? accountIds,
@@ -359,11 +361,86 @@ class TransactionRepository {
     final finalWhereClauses = <String>[whereSql];
     final finalWhereArgs = List<dynamic>.from(whereArgs);
 
-    if (cursorDate != null && cursorId != null && sortBy == 'dateDesc') {
-      finalWhereClauses.add('(t.date < ? OR (t.date = ? AND t.id < ?))');
-      finalWhereArgs.add(cursorDate.millisecondsSinceEpoch);
-      finalWhereArgs.add(cursorDate.millisecondsSinceEpoch);
-      finalWhereArgs.add(cursorId);
+    if (cursorId != null) {
+      switch (sortBy) {
+        case 'dateAsc':
+          if (cursorDate != null) {
+            finalWhereClauses.add('(t.date > ? OR (t.date = ? AND t.id > ?))');
+            finalWhereArgs.addAll([
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+        case 'amountDesc':
+          if (cursorAmount != null && cursorDate != null) {
+            finalWhereClauses.add(
+              '(t.amount < ? OR (t.amount = ? AND (t.date < ? OR (t.date = ? AND t.id < ?))))',
+            );
+            finalWhereArgs.addAll([
+              cursorAmount,
+              cursorAmount,
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+        case 'amountAsc':
+          if (cursorAmount != null && cursorDate != null) {
+            finalWhereClauses.add(
+              '(t.amount > ? OR (t.amount = ? AND (t.date < ? OR (t.date = ? AND t.id < ?))))',
+            );
+            finalWhereArgs.addAll([
+              cursorAmount,
+              cursorAmount,
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+        case 'titleAsc':
+          if (cursorTitle != null && cursorDate != null) {
+            finalWhereClauses.add(
+              '(LOWER(t.description) > LOWER(?) OR (LOWER(t.description) = LOWER(?) AND (t.date < ? OR (t.date = ? AND t.id < ?))))',
+            );
+            finalWhereArgs.addAll([
+              cursorTitle,
+              cursorTitle,
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+        case 'titleDesc':
+          if (cursorTitle != null && cursorDate != null) {
+            finalWhereClauses.add(
+              '(LOWER(t.description) < LOWER(?) OR (LOWER(t.description) = LOWER(?) AND (t.date < ? OR (t.date = ? AND t.id < ?))))',
+            );
+            finalWhereArgs.addAll([
+              cursorTitle,
+              cursorTitle,
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+        case 'dateDesc':
+        default:
+          if (cursorDate != null) {
+            finalWhereClauses.add('(t.date < ? OR (t.date = ? AND t.id < ?))');
+            finalWhereArgs.addAll([
+              cursorDate.millisecondsSinceEpoch,
+              cursorDate.millisecondsSinceEpoch,
+              cursorId,
+            ]);
+          }
+          break;
+      }
     }
 
     String orderBySql;

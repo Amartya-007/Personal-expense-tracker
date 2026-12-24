@@ -8,6 +8,13 @@ import '../logging/log_category.dart';
 
 class AuthService {
   final LocalAuthentication _auth = LocalAuthentication();
+  final SharedPreferences? _prefs;
+
+  // ignore: prefer_initializing_formals
+  AuthService({SharedPreferences? prefs}) : _prefs = prefs;
+
+  bool? get cachedBiometricsEnabled =>
+      _prefs?.getBool(AppConstants.prefBiometricsEnabled);
 
   /// Returns true only when the device has biometrics hardware AND the user
   /// has actually enrolled at least one biometric credential.
@@ -33,12 +40,12 @@ class AuthService {
   }
 
   Future<bool> isBiometricsEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
     return prefs.getBool(AppConstants.prefBiometricsEnabled) ?? false;
   }
 
   Future<void> setBiometricsEnabled(bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = _prefs ?? await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.prefBiometricsEnabled, enabled);
     await AppLogger.info(
       'Biometric setting changed',

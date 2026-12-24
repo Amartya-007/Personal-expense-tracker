@@ -67,12 +67,67 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
   }
 
   Future<void> _confirmDeletePerson(KhataPersonModel person) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final usage = await ref
+        .read(khataRepositoryProvider)
+        .getPersonUsage(person.id);
+    if (!mounted) return;
+
+    if (usage.hasHistory) {
+      // Safe removal: never destroy historical financial records by default.
+      final archive = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Remove ${person.name}?'),
+          content: Text(
+            '${person.name} has ${usage.summary}.\n\n'
+            'To protect your financial history and balances, ${person.name} '
+            'will be archived instead of permanently deleted. They will no '
+            'longer appear in active Khata or group member lists, and all '
+            'records remain viewable under the Archived filter.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(person.isArchived ? 'Keep Archived' : 'Archive'),
+            ),
+          ],
+        ),
+      );
+
+      if (archive == true && !person.isArchived && mounted) {
+        final ok = await ref
+            .read(khataControllerProvider.notifier)
+            .setArchived(person.id, true);
+        if (!mounted) return;
+        if (ok) {
+          Navigator.of(context).pop();
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                '${person.name} archived. History and balances are preserved.',
+              ),
+            ),
+          );
+        } else {
+          messenger.showSnackBar(
+            SnackBar(content: Text('Could not archive ${person.name}.')),
+          );
+        }
+      }
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Delete ${person.name}?'),
+        title: Text('Remove ${person.name}?'),
         content: const Text(
-          'This will permanently delete this person and all their ledger history. This action cannot be undone.',
+          'This person has no ledger entries or split expenses and will be removed permanently.',
         ),
         actions: [
           TextButton(
@@ -82,7 +137,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: TextButton.styleFrom(foregroundColor: ctx.palette.expense),
-            child: const Text('Delete Permanently'),
+            child: const Text('Remove'),
           ),
         ],
       ),
@@ -95,9 +150,12 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
       if (mounted) {
         if (success) {
           Navigator.of(context).pop();
+          messenger.showSnackBar(
+            SnackBar(content: Text('Removed ${person.name}.')),
+          );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to delete person')),
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Failed to remove person')),
           );
         }
       }
@@ -234,8 +292,7 @@ class _PersonDetailScreenState extends ConsumerState<PersonDetailScreen> {
                               children: [
                                 Text(
                                   person.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: true,
                                   style: AppText.title(p.ink)
                                       .copyWith(fontSize: 20),
                                 ),

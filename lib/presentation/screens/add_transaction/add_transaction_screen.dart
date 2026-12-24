@@ -105,8 +105,8 @@ class _SplitItem {
     this.category,
     required String amountText,
     String noteText = '',
-  })  : amountController = TextEditingController(text: amountText),
-        noteController = TextEditingController(text: noteText);
+  }) : amountController = TextEditingController(text: amountText),
+       noteController = TextEditingController(text: noteText);
 
   double get amount => double.tryParse(amountController.text.trim()) ?? 0.0;
 
@@ -241,12 +241,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final currentTotal =
           double.tryParse(_amountController.text.trim()) ?? 0.0;
       final initialCat = _effectiveCategory(categories);
-      final half1 =
-          currentTotal > 0 ? (currentTotal / 2).toStringAsFixed(2) : '';
-      final half2 =
-          currentTotal > 0
-              ? (currentTotal - (currentTotal / 2)).toStringAsFixed(2)
-              : '';
+      final half1 = currentTotal > 0
+          ? (currentTotal / 2).toStringAsFixed(2)
+          : '';
+      final half2 = currentTotal > 0
+          ? (currentTotal - (currentTotal / 2)).toStringAsFixed(2)
+          : '';
       setState(() {
         _isSplit = true;
         _splitError = null;
@@ -272,22 +272,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
 
   void _addSplitItem(List<CategoryModel> categories) {
     AppHaptics.tap();
-    final currentTotal =
-        double.tryParse(_amountController.text.trim()) ?? 0.0;
-    final allocated = _splitItems.fold(
-      0.0,
-      (sum, item) => sum + item.amount,
-    );
+    final currentTotal = double.tryParse(_amountController.text.trim()) ?? 0.0;
+    final allocated = _splitItems.fold(0.0, (sum, item) => sum + item.amount);
     final remaining = (currentTotal - allocated).clamp(0.0, kMaxAmount);
     final remStr = remaining > 0 ? remaining.toStringAsFixed(2) : '';
 
     setState(() {
       _splitItems.add(
-        _SplitItem(
-          id: _uuid.v4(),
-          category: null,
-          amountText: remStr,
-        ),
+        _SplitItem(id: _uuid.v4(), category: null, amountText: remStr),
       );
       _splitError = null;
     });
@@ -433,9 +425,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     final accounts = ref.read(accountListProvider).value ?? [];
     // Every transaction, cash included, belongs to an account.
     if (accounts.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add an account first.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Add an account first.')));
       return;
     }
 
@@ -523,7 +514,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
               categoryId: item.category?.id ?? item.categoryId ?? '',
               categoryName: item.category?.name,
               amount: item.amount,
-              note: TextSanitizer.singleLine(item.noteController.text).isNotEmpty
+              note:
+                  TextSanitizer.singleLine(item.noteController.text).isNotEmpty
                   ? TextSanitizer.singleLine(item.noteController.text)
                   : null,
             );
@@ -672,127 +664,159 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         centerTitle: false,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Transaction type
-              SegmentedTabs(
-                options: const ['Expense', 'Income', 'Transfer'],
-                selected: _type[0].toUpperCase() + _type.substring(1),
-                onSelected: (label) {
-                  setState(() {
-                    _type = label.toLowerCase();
-                    _suggestedCategoryName = null;
-                  });
-                  // Jump to the amount for a fresh entry, but never pull the
-                  // keyboard up over a form the user has already started.
-                  if (widget.editTransaction == null &&
-                      _amountController.text.isEmpty) {
-                    _amountFocusNode.requestFocus();
-                  }
-                },
-              ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Transaction type
+                  SegmentedTabs(
+                    options: const ['Expense', 'Income', 'Transfer'],
+                    selected: _type[0].toUpperCase() + _type.substring(1),
+                    onSelected: (label) {
+                      setState(() {
+                        _type = label.toLowerCase();
+                        _suggestedCategoryName = null;
+                      });
+                      // Jump to the amount for a fresh entry, but never pull the
+                      // keyboard up over a form the user has already started.
+                      if (widget.editTransaction == null &&
+                          _amountController.text.isEmpty) {
+                        _amountFocusNode.requestFocus();
+                      }
+                    },
+                  ),
 
-              const SizedBox(height: 24),
+                  const SizedBox(height: 24),
 
-              // 1. Amount Field (44px bold, borderless bottom-line style)
-              Text(
-                'Amount',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: mutedColor,
-                ),
-              ),
-              TextField(
-                controller: _amountController,
-                focusNode: _amountFocusNode,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: AmountInput.amountFormatters(),
-                textInputAction: TextInputAction.next,
-                style: TextStyle(
-                  fontSize: 44,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1,
-                  color: amountColor,
-                ),
-                // Validate live on every keystroke (typed or pasted) so the
-                // error appears/disappears immediately, not only on Save.
-                onChanged: (val) => setState(
-                  () => _amountError = AmountInput.validateAmount(
-                    val,
-                    allowZero: false,
+                  // 1. Amount Field (44px bold, borderless bottom-line style)
+                  Text(
+                    'Amount',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: mutedColor,
+                    ),
                   ),
-                ),
-                decoration: InputDecoration(
-                  prefixText: '₹',
-                  prefixStyle: TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w800,
-                    color: amountColor,
+                  TextField(
+                    controller: _amountController,
+                    focusNode: _amountFocusNode,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AmountInput.amountFormatters(),
+                    textInputAction: TextInputAction.next,
+                    style: TextStyle(
+                      fontSize: 44,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1,
+                      color: amountColor,
+                    ),
+                    // Validate live on every keystroke (typed or pasted) so the
+                    // error appears/disappears immediately, not only on Save.
+                    onChanged: (val) => setState(
+                      () => _amountError = AmountInput.validateAmount(
+                        val,
+                        allowZero: false,
+                      ),
+                    ),
+                    decoration: InputDecoration(
+                      prefixText: '₹',
+                      prefixStyle: TextStyle(
+                        fontSize: 44,
+                        fontWeight: FontWeight.w800,
+                        color: amountColor,
+                      ),
+                      hintText: '0',
+                      hintStyle: TextStyle(
+                        fontSize: 44,
+                        fontWeight: FontWeight.w800,
+                        color: mutedColor.withValues(alpha: 0.4),
+                      ),
+                      filled: false,
+                      errorText: _amountError,
+                      border: UnderlineInputBorder(
+                        borderSide: BorderSide(color: linesColor, width: 3),
+                      ),
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: linesColor, width: 3),
+                      ),
+                      focusedBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(color: p.primary, width: 3),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onSubmitted: (_) {
+                      FocusScope.of(context)
+                          .requestFocus(_descriptionFocusNode);
+                    },
                   ),
-                  hintText: '0',
-                  hintStyle: TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w800,
-                    color: mutedColor.withValues(alpha: 0.4),
-                  ),
-                  filled: false,
-                  errorText: _amountError,
-                  border: UnderlineInputBorder(
-                    borderSide: BorderSide(color: linesColor, width: 3),
-                  ),
-                  enabledBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(color: linesColor, width: 3),
-                  ),
-                  focusedBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(color: p.primary, width: 3),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                ),
-                onSubmitted: (_) {
-                  FocusScope.of(context).requestFocus(_descriptionFocusNode);
-                },
-              ),
 
-              const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final addAmount in const [100, 500, 1000, 2000])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: InkWell(
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final addAmount in const [100, 500, 1000, 2000])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                AppHaptics.tap();
+                                final current =
+                                    double.tryParse(
+                                      _amountController.text.trim(),
+                                    ) ??
+                                    0.0;
+                                // Chips must not push the running total past the
+                                // cap (they bypass the field's formatters).
+                                final updated = (current + addAmount).clamp(
+                                  0.0,
+                                  kMaxAmount,
+                                );
+                                _amountController.text = updated
+                                    .toStringAsFixed(
+                                      updated.truncateToDouble() == updated
+                                          ? 0
+                                          : 2,
+                                    );
+                                if (_amountError != null) {
+                                  setState(() => _amountError = null);
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.surface2,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: Text(
+                                  '+₹$addAmount',
+                                  style: AppText.caption(p.primary)
+                                      .copyWith(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                          ),
+                        InkWell(
                           borderRadius: BorderRadius.circular(12),
                           onTap: () {
                             AppHaptics.tap();
-                            final current =
-                                double.tryParse(
-                                  _amountController.text.trim(),
-                                ) ??
-                                0.0;
-                            // Chips must not push the running total past the
-                            // cap (they bypass the field's formatters).
-                            final updated = (current + addAmount).clamp(
-                              0.0,
-                              kMaxAmount,
-                            );
-                            _amountController.text = updated.toStringAsFixed(
-                              updated.truncateToDouble() == updated ? 0 : 2,
-                            );
-                            if (_amountError != null) {
-                              setState(() => _amountError = null);
-                            }
+                            _amountController.clear();
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
+                              horizontal: 10,
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
@@ -801,499 +825,96 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                               border: Border.all(color: p.border),
                             ),
                             child: Text(
-                              '+₹$addAmount',
-                              style: AppText.caption(p.primary)
-                                  .copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () {
-                        AppHaptics.tap();
-                        _amountController.clear();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.surface2,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Text(
-                          'Clear',
-                          style: AppText.caption(p.muted)
-                              .copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // 2. What's it for? / From
-              categoriesAsync.when(
-                data: (categories) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _type == 'transfer'
-                            ? 'From'
-                            : _type == 'income'
-                            ? 'Description'
-                            : "What's it for?",
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: mutedColor,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      if (_type == 'transfer')
-                        _buildAccountDropdown(
-                          value: _effectiveAccount(accounts),
-                          accounts: accounts,
-                          onChanged: (acc) =>
-                              setState(() => _selectedAccount = acc),
-                        )
-                      else ...[
-                        TextField(
-                          controller: _descriptionController,
-                          focusNode: _descriptionFocusNode,
-                          textInputAction: TextInputAction.next,
-                          maxLength: 60,
-                          inputFormatters: [
-                            LengthLimitingTextInputFormatter(60),
-                          ],
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: inkColor,
-                          ),
-                          decoration: appFieldDecoration(
-                            p,
-                            hint: _type == 'income'
-                                ? 'Salary, freelance…'
-                                : 'Momos, charger, pen…',
-                          ).copyWith(errorText: _descriptionError),
-                          onChanged: (val) {
-                            // Live: flag an emptied/blank field right away.
-                            final err = val.trim().isEmpty
-                                ? 'Enter a value.'
-                                : null;
-                            if (err != _descriptionError) {
-                              setState(() => _descriptionError = err);
-                            }
-                            _onDescriptionChanged(val, categories, rules);
-                          },
-                        ),
-                        if (_suggestedCategoryName != null &&
-                            _type == 'expense')
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6, left: 4),
-                            child: Text(
-                              '✨ Suggested: $_suggestedCategoryName · tap category to change',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: p.primary,
-                              ),
-                            ),
-                          ),
-                      ],
-
-                      const SizedBox(height: 18),
-
-                      // 3. Category / To
-                      if (_type == 'transfer') ...[
-                        Text(
-                          'To',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: mutedColor,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        _buildAccountDropdown(
-                          value: _effectiveDestination(accounts),
-                          accounts: accounts,
-                          onChanged: (acc) =>
-                              setState(() => _selectedDestinationAccount = acc),
-                        ),
-                      ] else ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _isSplit ? 'Category splits' : 'Category',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: mutedColor,
-                              ),
-                            ),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => _toggleSplit(categories),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      _isSplit
-                                          ? Icons.check_circle_outline_rounded
-                                          : Icons.call_split_rounded,
-                                      size: 14,
-                                      color: p.primary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      _isSplit
-                                          ? 'Single category'
-                                          : 'Split categories',
-                                      style: AppText.caption(p.primary)
-                                          .copyWith(fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        if (_isSplit)
-                          _buildSplitSection(p, categories)
-                        else ...[
-                          if (categories.isEmpty)
-                          Text(
-                            'No categories available.',
-                            style: TextStyle(color: mutedColor),
-                          )
-                        else ...[
-                          // Quick Category Selector Grid (1-tap selection)
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final cat in categories.take(6))
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () {
-                                    AppHaptics.select();
-                                    setState(() {
-                                      _selectedCategory = cat;
-                                      _suggestedCategoryName = null;
-                                      _userPickedCategory = true;
-                                    });
-                                  },
-                                  child: AnimatedContainer(
-                                    duration: AppMotion.fast,
-                                    curve: AppMotion.standard,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          _effectiveCategory(categories)?.id ==
-                                              cat.id
-                                          ? p.primary
-                                          : p.surface,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color:
-                                            _effectiveCategory(categories)
-                                                    ?.id ==
-                                                cat.id
-                                            ? p.primary
-                                            : p.border,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          AppColors.getCategoryEmoji(cat.name),
-                                          style: const TextStyle(fontSize: 14),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          cat.name,
-                                          style:
-                                              AppText.caption(
-                                                _effectiveCategory(categories)
-                                                            ?.id ==
-                                                        cat.id
-                                                    ? p.onPrimary
-                                                    : p.ink,
-                                              ).copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          AppDropdown<CategoryModel>(
-                            hint: 'Uncategorized',
-                            sheetTitle: 'Category',
-                            value: _effectiveCategory(categories),
-                            items: categories,
-                            keyOf: (c) => c.id,
-                            labelOf: (c) => c.name,
-                            emojiOf: (c) => AppColors.getCategoryEmoji(c.name),
-                            onChanged: (c) => setState(() {
-                              _selectedCategory = c;
-                              _suggestedCategoryName = null;
-                              _userPickedCategory = true;
-                            }),
-                          ),
-                        ],
-                      ],
-                    ],
-                  ],
-                );
-                },
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (e, _) => Text('Error: $e'),
-              ),
-
-              const SizedBox(height: 18),
-
-              // 5. Date
-              Text(
-                'Date',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: mutedColor,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        AppHaptics.tap();
-                        setState(() => _selectedDate = DateTime.now());
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        decoration: BoxDecoration(
-                          color:
-                              DateUtils.isSameDay(_selectedDate, DateTime.now())
-                              ? p.primarySoft
-                              : p.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color:
-                                DateUtils.isSameDay(
-                                  _selectedDate,
-                                  DateTime.now(),
-                                )
-                                ? p.primary
-                                : p.border,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Today',
-                          style: AppText.caption(
-                            DateUtils.isSameDay(_selectedDate, DateTime.now())
-                                ? p.primary
-                                : p.ink,
-                          ).copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        AppHaptics.tap();
-                        setState(
-                          () => _selectedDate = DateTime.now().subtract(
-                            const Duration(days: 1),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        decoration: BoxDecoration(
-                          color:
-                              DateUtils.isSameDay(
-                                _selectedDate,
-                                DateTime.now().subtract(
-                                  const Duration(days: 1),
-                                ),
-                              )
-                              ? p.primarySoft
-                              : p.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color:
-                                DateUtils.isSameDay(
-                                  _selectedDate,
-                                  DateTime.now().subtract(
-                                    const Duration(days: 1),
-                                  ),
-                                )
-                                ? p.primary
-                                : p.border,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          'Yesterday',
-                          style: AppText.caption(
-                            DateUtils.isSameDay(
-                                  _selectedDate,
-                                  DateTime.now().subtract(
-                                    const Duration(days: 1),
-                                  ),
-                                )
-                                ? p.primary
-                                : p.ink,
-                          ).copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () async {
-                        AppHaptics.tap();
-                        dismissKeyboard();
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _selectedDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime.now(),
-                        );
-                        if (picked != null) {
-                          setState(() => _selectedDate = picked);
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        decoration: BoxDecoration(
-                          color:
-                              (!DateUtils.isSameDay(
-                                    _selectedDate,
-                                    DateTime.now(),
-                                  ) &&
-                                  !DateUtils.isSameDay(
-                                    _selectedDate,
-                                    DateTime.now().subtract(
-                                      const Duration(days: 1),
-                                    ),
-                                  ))
-                              ? p.primarySoft
-                              : p.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color:
-                                (!DateUtils.isSameDay(
-                                      _selectedDate,
-                                      DateTime.now(),
-                                    ) &&
-                                    !DateUtils.isSameDay(
-                                      _selectedDate,
-                                      DateTime.now().subtract(
-                                        const Duration(days: 1),
-                                      ),
-                                    ))
-                                ? p.primary
-                                : p.border,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.calendar_month_rounded,
-                              size: 14,
-                              color: p.primary,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${_selectedDate.day} ${_getMonthName(_selectedDate.month)}',
-                              style: AppText.caption(p.ink)
+                              'Clear',
+                              style: AppText.caption(p.muted)
                                   .copyWith(fontWeight: FontWeight.w600),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                ],
-              ),
 
-              // 6. Optional details, grouped behind an "Add details"
-              // disclosure. Collapsed by default for new transactions, expanded
-              // when editing. Payment method (+ Account) live here for non-
-              // transfer entries; Note/Tags/Location/Receipt live here for every
-              // type. Collapsing only hides widgets — nothing resets.
-              const SizedBox(height: 18),
-              Pressable(
-                onTap: () =>
-                    setState(() => _detailsExpanded = !_detailsExpanded),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Text(
-                        'Add details',
-                        style: AppText.body(p.ink)
-                            .copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const Spacer(),
-                      Icon(
-                        _detailsExpanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 20,
-                        color: p.muted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              AnimatedSize(
-                duration: AppMotion.fast,
-                curve: AppMotion.enter,
-                alignment: Alignment.topCenter,
-                child: _detailsExpanded
-                    ? Column(
+                  const SizedBox(height: 20),
+
+                  // 2. What's it for? / From
+                  categoriesAsync.when(
+                    data: (categories) {
+                      return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Payment method (if not transfer)
-                          if (_type != 'transfer') ...[
-                            const SizedBox(height: 18),
+                          Text(
+                            _type == 'transfer'
+                                ? 'From'
+                                : _type == 'income'
+                                ? 'Description'
+                                : "What's it for?",
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: mutedColor,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (_type == 'transfer')
+                            _buildAccountDropdown(
+                              value: _effectiveAccount(accounts),
+                              accounts: accounts,
+                              onChanged: (acc) =>
+                                  setState(() => _selectedAccount = acc),
+                            )
+                          else ...[
+                            TextField(
+                              controller: _descriptionController,
+                              focusNode: _descriptionFocusNode,
+                              textInputAction: TextInputAction.next,
+                              maxLength: 60,
+                              inputFormatters: [
+                                LengthLimitingTextInputFormatter(60),
+                              ],
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: inkColor,
+                              ),
+                              decoration: appFieldDecoration(
+                                p,
+                                hint: _type == 'income'
+                                    ? 'Salary, freelance…'
+                                    : 'Momos, charger, pen…',
+                              ).copyWith(errorText: _descriptionError),
+                              onChanged: (val) {
+                                // Live: flag an emptied/blank field right away.
+                                final err = val.trim().isEmpty
+                                    ? 'Enter a value.'
+                                    : null;
+                                if (err != _descriptionError) {
+                                  setState(() => _descriptionError = err);
+                                }
+                                _onDescriptionChanged(val, categories, rules);
+                              },
+                            ),
+                            if (_suggestedCategoryName != null &&
+                                _type == 'expense')
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6, left: 4),
+                                child: Text(
+                                  '✨ Suggested: $_suggestedCategoryName · tap category to change',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.primary,
+                                  ),
+                                ),
+                              ),
+                          ],
+
+                          const SizedBox(height: 18),
+
+                          // 3. Category / To
+                          if (_type == 'transfer') ...[
                             Text(
-                              'Payment method',
+                              'To',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -1301,19 +922,438 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                               ),
                             ),
                             const SizedBox(height: 6),
-                            SegmentedTabs(
-                              options: const ['UPI', 'Cash', 'Debit Card'],
-                              selected: _selectedPaymentMethod,
-                              onSelected: (method) => setState(
-                                () => _selectedPaymentMethod = method,
+                            _buildAccountDropdown(
+                              value: _effectiveDestination(accounts),
+                              accounts: accounts,
+                              onChanged: (acc) => setState(
+                                () => _selectedDestinationAccount = acc,
                               ),
                             ),
+                          ] else ...[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _isSplit ? 'Category splits' : 'Category',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => _toggleSplit(categories),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isSplit
+                                              ? Icons
+                                                    .check_circle_outline_rounded
+                                              : Icons.call_split_rounded,
+                                          size: 14,
+                                          color: p.primary,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          _isSplit
+                                              ? 'Single category'
+                                              : 'Split categories',
+                                          style: AppText.caption(p.primary)
+                                              .copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            if (_isSplit)
+                              _buildSplitSection(p, categories)
+                            else ...[
+                              if (categories.isEmpty)
+                                Text(
+                                  'No categories available.',
+                                  style: TextStyle(color: mutedColor),
+                                )
+                              else ...[
+                                // Quick Category Selector Grid (1-tap selection)
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final cat in categories.take(6))
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap: () {
+                                          AppHaptics.select();
+                                          setState(() {
+                                            _selectedCategory = cat;
+                                            _suggestedCategoryName = null;
+                                            _userPickedCategory = true;
+                                          });
+                                        },
+                                        child: AnimatedContainer(
+                                          duration: AppMotion.fast,
+                                          curve: AppMotion.standard,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                _effectiveCategory(categories)
+                                                        ?.id ==
+                                                    cat.id
+                                                ? p.primary
+                                                : p.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                            border: Border.all(
+                                              color:
+                                                  _effectiveCategory(categories)
+                                                          ?.id ==
+                                                      cat.id
+                                                  ? p.primary
+                                                  : p.border,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                AppColors.getCategoryEmoji(
+                                                  cat.name,
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                cat.name,
+                                                style:
+                                                    AppText.caption(
+                                                      _effectiveCategory(
+                                                                categories,
+                                                              )?.id ==
+                                                              cat.id
+                                                          ? p.onPrimary
+                                                          : p.ink,
+                                                    ).copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                AppDropdown<CategoryModel>(
+                                  hint: 'Uncategorized',
+                                  sheetTitle: 'Category',
+                                  value: _effectiveCategory(categories),
+                                  items: categories,
+                                  keyOf: (c) => c.id,
+                                  labelOf: (c) => c.name,
+                                  emojiOf: (c) =>
+                                      AppColors.getCategoryEmoji(c.name),
+                                  onChanged: (c) => setState(() {
+                                    _selectedCategory = c;
+                                    _suggestedCategoryName = null;
+                                    _userPickedCategory = true;
+                                  }),
+                                ),
+                              ],
+                            ],
+                          ],
+                        ],
+                      );
+                    },
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Text('Error: $e'),
+                  ),
 
-                            // Account field (hidden if Cash is selected, matching HTML: $('#acf').style.display=APM==='Cash'?'none':'')
-                            if (_selectedPaymentMethod != 'Cash') ...[
+                  const SizedBox(height: 18),
+
+                  // 5. Date
+                  Text(
+                    'Date',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: mutedColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            AppHaptics.tap();
+                            setState(() => _selectedDate = DateTime.now());
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color:
+                                  DateUtils.isSameDay(
+                                    _selectedDate,
+                                    DateTime.now(),
+                                  )
+                                  ? p.primarySoft
+                                  : p.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color:
+                                    DateUtils.isSameDay(
+                                      _selectedDate,
+                                      DateTime.now(),
+                                    )
+                                    ? p.primary
+                                    : p.border,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Today',
+                              style: AppText.caption(
+                                DateUtils.isSameDay(
+                                      _selectedDate,
+                                      DateTime.now(),
+                                    )
+                                    ? p.primary
+                                    : p.ink,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            AppHaptics.tap();
+                            setState(
+                              () => _selectedDate = DateTime.now().subtract(
+                                const Duration(days: 1),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color:
+                                  DateUtils.isSameDay(
+                                    _selectedDate,
+                                    DateTime.now().subtract(
+                                      const Duration(days: 1),
+                                    ),
+                                  )
+                                  ? p.primarySoft
+                                  : p.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color:
+                                    DateUtils.isSameDay(
+                                      _selectedDate,
+                                      DateTime.now().subtract(
+                                        const Duration(days: 1),
+                                      ),
+                                    )
+                                    ? p.primary
+                                    : p.border,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Yesterday',
+                              style: AppText.caption(
+                                DateUtils.isSameDay(
+                                      _selectedDate,
+                                      DateTime.now().subtract(
+                                        const Duration(days: 1),
+                                      ),
+                                    )
+                                    ? p.primary
+                                    : p.ink,
+                              ).copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () async {
+                            AppHaptics.tap();
+                            dismissKeyboard();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _selectedDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime.now(),
+                            );
+                            if (picked != null) {
+                              setState(() => _selectedDate = picked);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            decoration: BoxDecoration(
+                              color:
+                                  (!DateUtils.isSameDay(
+                                        _selectedDate,
+                                        DateTime.now(),
+                                      ) &&
+                                      !DateUtils.isSameDay(
+                                        _selectedDate,
+                                        DateTime.now().subtract(
+                                          const Duration(days: 1),
+                                        ),
+                                      ))
+                                  ? p.primarySoft
+                                  : p.surface,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color:
+                                    (!DateUtils.isSameDay(
+                                          _selectedDate,
+                                          DateTime.now(),
+                                        ) &&
+                                        !DateUtils.isSameDay(
+                                          _selectedDate,
+                                          DateTime.now().subtract(
+                                            const Duration(days: 1),
+                                          ),
+                                        ))
+                                    ? p.primary
+                                    : p.border,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.calendar_month_rounded,
+                                  size: 14,
+                                  color: p.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_selectedDate.day} ${_getMonthName(_selectedDate.month)}',
+                                  style: AppText.caption(p.ink)
+                                      .copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // 6. Optional details, grouped behind an "Add details"
+                  // disclosure. Collapsed by default for new transactions, expanded
+                  // when editing. Payment method (+ Account) live here for non-
+                  // transfer entries; Note/Tags/Location/Receipt live here for every
+                  // type. Collapsing only hides widgets — nothing resets.
+                  const SizedBox(height: 18),
+                  Pressable(
+                    onTap: () =>
+                        setState(() => _detailsExpanded = !_detailsExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Add details',
+                            style: AppText.body(p.ink)
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const Spacer(),
+                          Icon(
+                            _detailsExpanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 20,
+                            color: p.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  AnimatedSize(
+                    duration: AppMotion.fast,
+                    curve: AppMotion.enter,
+                    alignment: Alignment.topCenter,
+                    child: _detailsExpanded
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Payment method (if not transfer)
+                              if (_type != 'transfer') ...[
+                                const SizedBox(height: 18),
+                                Text(
+                                  'Payment method',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: mutedColor,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                SegmentedTabs(
+                                  options: const ['UPI', 'Cash', 'Debit Card'],
+                                  selected: _selectedPaymentMethod,
+                                  onSelected: (method) => setState(
+                                    () => _selectedPaymentMethod = method,
+                                  ),
+                                ),
+
+                                // Account field (hidden if Cash is selected, matching HTML: $('#acf').style.display=APM==='Cash'?'none':'')
+                                if (_selectedPaymentMethod != 'Cash') ...[
+                                  const SizedBox(height: 18),
+                                  Text(
+                                    'Account',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _buildAccountDropdown(
+                                    value: _effectiveAccount(accounts),
+                                    accounts: accounts,
+                                    onChanged: (acc) =>
+                                        setState(() => _selectedAccount = acc),
+                                  ),
+                                ],
+                              ],
+
                               const SizedBox(height: 18),
                               Text(
-                                'Account',
+                                'Note',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -1321,192 +1361,181 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              _buildAccountDropdown(
-                                value: _effectiveAccount(accounts),
-                                accounts: accounts,
-                                onChanged: (acc) =>
-                                    setState(() => _selectedAccount = acc),
+                              TextField(
+                                controller: _noteController,
+                                maxLength: 500,
+                                maxLines: null,
+                                inputFormatters: [
+                                  LengthLimitingTextInputFormatter(500),
+                                ],
+                                style: TextStyle(fontSize: 15, color: inkColor),
+                                decoration: appFieldDecoration(
+                                  p,
+                                  hint: 'Optional',
+                                ),
                               ),
-                            ],
-                          ],
 
-                          const SizedBox(height: 18),
-                          Text(
-                            'Note',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: _noteController,
-                            maxLength: 500,
-                            maxLines: null,
-                            inputFormatters: [
-                              LengthLimitingTextInputFormatter(500),
-                            ],
-                            style: TextStyle(fontSize: 15, color: inkColor),
-                            decoration: appFieldDecoration(p, hint: 'Optional'),
-                          ),
-
-                          const SizedBox(height: 18),
-                          Text(
-                            'Tags',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          MultiSelectField(
-                            hint: 'Select tags',
-                            sheetTitle: 'Tags',
-                            emptyMessage:
-                                'No tags yet. Add some in Settings → Tags.',
-                            options: tagNames,
-                            selected: [
-                              for (final name in tagNames)
-                                if (_hasTag(name)) name,
-                            ],
-                            onChanged: (names) => _setTags(names, savedTags),
-                          ),
-
-                          const SizedBox(height: 18),
-                          Text(
-                            'Location',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: surfaceColor,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: linesColor),
-                            ),
-                            child: Row(
-                              children: [
-                                const Text(
-                                  '📍',
-                                  style: TextStyle(fontSize: 18),
+                              const SizedBox(height: 18),
+                              Text(
+                                'Tags',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: mutedColor,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    _locationResult?.locationName ??
-                                        'Captured automatically when you save',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: _locationResult != null
-                                          ? inkColor
-                                          : mutedColor,
-                                      fontWeight: _locationResult != null
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                              ),
+                              const SizedBox(height: 6),
+                              MultiSelectField(
+                                hint: 'Select tags',
+                                sheetTitle: 'Tags',
+                                emptyMessage:
+                                    'No tags yet. Add some in Settings → Tags.',
+                                options: tagNames,
+                                selected: [
+                                  for (final name in tagNames)
+                                    if (_hasTag(name)) name,
+                                ],
+                                onChanged: (names) =>
+                                    _setTags(names, savedTags),
+                              ),
 
-                          const SizedBox(height: 18),
-                          Text(
-                            'Receipt',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: mutedColor,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              ..._receipts.map((rcpt) {
-                                return Stack(
+                              const SizedBox(height: 18),
+                              Text(
+                                'Location',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: mutedColor,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: surfaceColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: linesColor),
+                                ),
+                                child: Row(
                                   children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(16),
-                                      child: ReceiptImage(
-                                        storedPath: rcpt.thumbnailPath,
-                                        width: 68,
-                                        height: 68,
-                                        decodeWidth: 68,
-                                      ),
+                                    const Text(
+                                      '📍',
+                                      style: TextStyle(fontSize: 18),
                                     ),
-                                    Positioned(
-                                      right: 4,
-                                      top: 4,
-                                      child: GestureDetector(
-                                        onTap: () => setState(
-                                          () => _receipts.remove(rcpt),
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.all(3),
-                                          decoration: const BoxDecoration(
-                                            color: Colors.black54,
-                                            shape: BoxShape.circle,
-                                          ),
-                                          child: const Icon(
-                                            Icons.close,
-                                            size: 12,
-                                            color: Colors.white,
-                                          ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        _locationResult?.locationName ?? 'Captured automatically when you save',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: _locationResult != null
+                                              ? inkColor
+                                              : mutedColor,
+                                          fontWeight: _locationResult != null
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
                                         ),
                                       ),
                                     ),
                                   ],
-                                );
-                              }),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: () => _showReceiptSourceSheet(context),
-                                child: Container(
-                                  width: 68,
-                                  height: 68,
-                                  decoration: BoxDecoration(
-                                    color: surfaceColor,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: linesColor,
-                                      style: BorderStyle.solid,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    Icons.add,
-                                    size: 26,
-                                    color: mutedColor,
-                                  ),
                                 ),
                               ),
+
+                              const SizedBox(height: 18),
+                              Text(
+                                'Receipt',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: mutedColor,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ..._receipts.map((rcpt) {
+                                    return Stack(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                          child: ReceiptImage(
+                                            storedPath: rcpt.thumbnailPath,
+                                            width: 68,
+                                            height: 68,
+                                            decodeWidth: 68,
+                                          ),
+                                        ),
+                                        Positioned(
+                                          right: 4,
+                                          top: 4,
+                                          child: GestureDetector(
+                                            onTap: () => setState(
+                                              () => _receipts.remove(rcpt),
+                                            ),
+                                            child: Container(
+                                              padding: const EdgeInsets.all(3),
+                                              decoration: const BoxDecoration(
+                                                color: Colors.black54,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(
+                                                Icons.close,
+                                                size: 12,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(16),
+                                    onTap: () =>
+                                        _showReceiptSourceSheet(context),
+                                    child: Container(
+                                      width: 68,
+                                      height: 68,
+                                      decoration: BoxDecoration(
+                                        color: surfaceColor,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: linesColor,
+                                          style: BorderStyle.solid,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        Icons.add,
+                                        size: 26,
+                                        color: mutedColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
-                          ),
-                        ],
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
+                          )
+                        : const SizedBox(width: double.infinity),
+                  ),
 
-              const SizedBox(height: 32),
+                  const SizedBox(height: 32),
 
-              // Save Button
-              PrimaryButton(
-                label: widget.editTransaction != null
-                    ? 'Save changes'
-                    : 'Save $_type',
-                loading: _isSaving,
-                onPressed: _saveTransaction,
+                  // Save Button
+                  PrimaryButton(
+                    label: widget.editTransaction != null
+                        ? 'Save changes'
+                        : 'Save $_type',
+                    loading: _isSaving,
+                    onPressed: _saveTransaction,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1698,8 +1727,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       }
     }
 
-    final currentTotal =
-        double.tryParse(_amountController.text.trim()) ?? 0.0;
+    final currentTotal = double.tryParse(_amountController.text.trim()) ?? 0.0;
     final totalAllocated = _splitItems.fold(
       0.0,
       (sum, item) => sum + item.amount,
@@ -1721,9 +1749,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                   children: [
                     Text(
                       'Allocated: ${CurrencyFormatter.format(totalAllocated)} / ${CurrencyFormatter.format(currentTotal)}',
-                      style: AppText.caption(p.ink).copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: AppText.caption(p.ink)
+                          .copyWith(fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -1758,9 +1785,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                   ),
                   child: Text(
                     'Split equally',
-                    style: AppText.caption(p.ink).copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: AppText.caption(p.ink)
+                        .copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -1787,9 +1813,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                       const SizedBox(width: 4),
                       Text(
                         'Add another category',
-                        style: AppText.caption(p.primary).copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: AppText.caption(p.primary)
+                            .copyWith(fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
@@ -1801,9 +1826,8 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             const SizedBox(height: 6),
             Text(
               _splitError!,
-              style: AppText.caption(p.expense).copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: AppText.caption(p.expense)
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
           ],
         ],
@@ -1830,19 +1854,15 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: p.primary.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   'Split ${index + 1}',
-                  style: AppText.caption(p.primary).copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: AppText.caption(p.primary)
+                      .copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1888,8 +1908,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 flex: 4,
                 child: TextField(
                   controller: item.amountController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   inputFormatters: AmountInput.amountFormatters(),
                   style: TextStyle(
                     fontSize: 14,
@@ -1899,10 +1920,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                   onChanged: (_) {
                     setState(() => _splitError = null);
                   },
-                  decoration: appFieldDecoration(
-                    p,
-                    hint: 'Amount',
-                  ).copyWith(
+                  decoration: appFieldDecoration(p, hint: 'Amount').copyWith(
                     prefixText: '₹ ',
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -1917,20 +1935,15 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
                 child: TextField(
                   controller: item.noteController,
                   maxLength: 40,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: p.ink,
-                  ),
-                  decoration: appFieldDecoration(
-                    p,
-                    hint: 'Note (optional)',
-                  ).copyWith(
-                    counterText: '',
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                  ),
+                  style: TextStyle(fontSize: 13, color: p.ink),
+                  decoration: appFieldDecoration(p, hint: 'Note (optional)')
+                      .copyWith(
+                        counterText: '',
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
                 ),
               ),
             ],
@@ -1940,4 +1953,3 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     );
   }
 }
-

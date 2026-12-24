@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/rust/target/
+/.tools/
 
 # Symbolication related
 app.*.symbols

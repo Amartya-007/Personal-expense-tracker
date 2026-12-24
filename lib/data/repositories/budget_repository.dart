@@ -113,6 +113,14 @@ class BudgetRepository {
     DatabaseExecutor db,
     List<({String categoryId, int start, int end})> requests,
   ) async {
+    if (requests.isEmpty) return const [];
+    var minStart = requests.first.start;
+    var maxEnd = requests.first.end;
+    for (final r in requests) {
+      if (r.start < minStart) minStart = r.start;
+      if (r.end > maxEnd) maxEnd = r.end;
+    }
+
     final sums = [
       for (var i = 0; i < requests.length; i++)
         '(SELECT SUM(amt) FROM lines WHERE category_id = ? AND date >= ? AND date <= ?) AS s$i',
@@ -123,16 +131,22 @@ class BudgetRepository {
         SELECT t.category_id AS category_id, t.date AS date, t.amount AS amt
         FROM transactions t
         WHERE t.type = 'expense' AND t.deleted_at IS NULL
+          AND t.date >= ? AND t.date <= ?
           AND NOT EXISTS (SELECT 1 FROM transaction_splits x WHERE x.transaction_id = t.id)
         UNION ALL
         SELECT s.category_id, t.date, s.amount
         FROM transaction_splits s
         INNER JOIN transactions t ON s.transaction_id = t.id
         WHERE t.type = 'expense' AND t.deleted_at IS NULL
+          AND t.date >= ? AND t.date <= ?
       )
       SELECT ${sums.join(', ')}
     ''',
       [
+        minStart,
+        maxEnd,
+        minStart,
+        maxEnd,
         for (final r in requests) ...[r.categoryId, r.start, r.end],
       ],
     );

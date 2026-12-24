@@ -42,7 +42,9 @@ void main() {
         updatedAt: now,
       ),
     );
-    if (deletedAt != null) await TransactionRepository().softDeleteTransaction(id);
+    if (deletedAt != null) {
+      await TransactionRepository().softDeleteTransaction(id);
+    }
   }
 
   test('unused category deletes without a replacement', () async {
@@ -50,46 +52,76 @@ void main() {
     expect((await cats.getAllCategories()).map((c) => c.id), ['new']);
   });
 
-  test('used category needs a replacement and nothing changes without one', () async {
-    await addTx('t1');
-    await expectLater(cats.deleteCategory('old'), throwsA(isA<CategoryInUseException>()));
-    expect((await cats.getAllCategories()).length, 2);
-    final db = await DatabaseHelper.instance.database;
-    expect(await db.query('transactions', where: "category_id = 'old'"), hasLength(1));
-  });
+  test(
+    'used category needs a replacement and nothing changes without one',
+    () async {
+      await addTx('t1');
+      await expectLater(
+        cats.deleteCategory('old'),
+        throwsA(isA<CategoryInUseException>()),
+      );
+      expect((await cats.getAllCategories()).length, 2);
+      final db = await DatabaseHelper.instance.database;
+      expect(
+        await db.query('transactions', where: "category_id = 'old'"),
+        hasLength(1),
+      );
+    },
+  );
 
-  test('active and soft-deleted transactions move to the replacement', () async {
-    await addTx('live');
-    await addTx('gone', deletedAt: DateTime.now());
-    await cats.deleteCategory('old', replacementCategoryId: 'new');
-    final db = await DatabaseHelper.instance.database;
-    final rows = await db.query('transactions');
-    expect(rows, hasLength(2));
-    expect(rows.every((r) => r['category_id'] == 'new'), isTrue);
-    expect((await cats.getAllCategories()).map((c) => c.id), ['new']);
-  });
+  test(
+    'active and soft-deleted transactions move to the replacement',
+    () async {
+      await addTx('live');
+      await addTx('gone', deletedAt: DateTime.now());
+      await cats.deleteCategory('old', replacementCategoryId: 'new');
+      final db = await DatabaseHelper.instance.database;
+      final rows = await db.query('transactions');
+      expect(rows, hasLength(2));
+      expect(rows.every((r) => r['category_id'] == 'new'), isTrue);
+      expect((await cats.getAllCategories()).map((c) => c.id), ['new']);
+    },
+  );
 
-  test('a budget that would duplicate the replacement is merged, others move', () async {
-    final now = DateTime.now();
-    BudgetModel budget(String id, String cat, String period) => BudgetModel(
-      id: id,
-      categoryId: cat,
-      period: period,
-      amount: 100,
-      startDate: now,
-      endDate: now,
-      createdAt: now,
-    );
-    final repo = BudgetRepository();
-    await repo.createBudget(budget('b-old-month', 'old', 'monthly'));
-    await repo.createBudget(budget('b-old-week', 'old', 'weekly'));
-    await repo.createBudget(budget('b-new-month', 'new', 'monthly'));
+  test(
+    'a budget that would duplicate the replacement is merged, others move',
+    () async {
+      final now = DateTime.now();
+      BudgetModel budget(String id, String cat, String period) => BudgetModel(
+        id: id,
+        categoryId: cat,
+        period: period,
+        amount: 100,
+        startDate: now,
+        endDate: now,
+        createdAt: now,
+      );
+      final repo = BudgetRepository();
+      await repo.createBudget(budget('b-old-month', 'old', 'monthly'));
+      await repo.createBudget(budget('b-old-week', 'old', 'weekly'));
+      await repo.createBudget(budget('b-new-month', 'new', 'monthly'));
 
-    final merged = await cats.deleteCategory('old', replacementCategoryId: 'new');
+      final merged = await cats.deleteCategory(
+        'old',
+        replacementCategoryId: 'new',
+      );
 
-    expect(merged, 1);
-    final db = await DatabaseHelper.instance.database;
-    final ids = (await db.query('budgets', columns: ['id', 'category_id'])).map((r) => '${r['id']}:${r['category_id']}').toSet();
-    expect(ids, {'b-old-week:new', 'b-new-month:new'});
-  });
+      expect(merged, 1);
+      final db = await DatabaseHelper.instance.database;
+      final rows = await db.query(
+        'budgets',
+        columns: ['id', 'category_id', 'amount'],
+        orderBy: 'id',
+      );
+      expect(rows.map((r) => '${r['id']}:${r['category_id']}').toSet(), {
+        'b-old-week:new',
+        'b-new-month:new',
+      });
+      expect(
+        rows.singleWhere((r) => r['id'] == 'b-new-month')['amount'],
+        20000,
+        reason: 'matching category budgets should add their paise limits',
+      );
+    },
+  );
 }

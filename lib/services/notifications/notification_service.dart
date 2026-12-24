@@ -1,19 +1,53 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_10y.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 import '../../core/logging/app_logger.dart';
 
 
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  static bool _timeZonesInitialized = false;
+  static bool _initialized = false;
 
   static Future<void> init() async {
+    if (_initialized) return;
     try {
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
       const initSettings = InitializationSettings(android: androidInit);
       await _plugin.initialize(initSettings);
+      _initialized = true;
     } catch (e) {
       await AppLogger.warning('Failed to initialize local notifications plugin', error: e);
     }
+  }
+
+  /// Lazily loads time zone rules once and sets the local zone for
+  /// `zonedSchedule`. Safe to call multiple times; never blocks app launch.
+  static void ensureTimeZonesInitialized() {
+    if (_timeZonesInitialized) return;
+    try {
+      tz_data.initializeTimeZones();
+      tz.setLocalLocation(_deviceLocation());
+      _timeZonesInitialized = true;
+    } catch (e) {
+      AppLogger.warning('Time zone setup failed', error: e);
+    }
+  }
+
+  /// The time zone whose current offset and abbreviation match the device.
+  /// Dart exposes only the offset and abbreviation, not the IANA name, so the
+  /// first zone with the same offset is used when no abbreviation matches.
+  static tz.Location _deviceLocation() {
+    final now = DateTime.now();
+    final offset = now.timeZoneOffset.inMilliseconds;
+    tz.Location? sameOffset;
+    for (final location in tz.timeZoneDatabase.locations.values) {
+      final zone = location.timeZone(now.millisecondsSinceEpoch);
+      if (zone.offset != offset) continue;
+      if (zone.abbreviation == now.timeZoneName) return location;
+      sameOffset ??= location;
+    }
+    return sameOffset ?? tz.UTC;
   }
 
   static Future<void> showNotification({
@@ -77,7 +111,9 @@ class NotificationService {
     required String body,
     required DateTime when,
     required String payload,
-  }) {
+  }) async {
+    await init();
+    ensureTimeZonesInitialized();
     return _plugin.zonedSchedule(
       id,
       title,

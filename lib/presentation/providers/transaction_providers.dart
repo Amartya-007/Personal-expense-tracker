@@ -8,6 +8,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
 import '../../core/utils/amount_input.dart';
 import '../../core/utils/date_filters.dart';
+import '../../core/utils/money.dart';
 import '../../data/models/budget_model.dart';
 import '../../data/models/transaction_model.dart';
 import '../../data/repositories/transaction_repository.dart';
@@ -221,8 +222,7 @@ class TransactionFilter {
       accountIds:
           (map['accountIds'] as List<dynamic>?)?.cast<String>() ?? const [],
       paymentMethods:
-          (map['paymentMethods'] as List<dynamic>?)?.cast<String>() ??
-          const [],
+          (map['paymentMethods'] as List<dynamic>?)?.cast<String>() ?? const [],
       hasReceipt: map['hasReceipt'] as bool?,
       isRecurring: map['isRecurring'] as bool?,
       hasNote: map['hasNote'] as bool?,
@@ -297,21 +297,23 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
 
   static const int _pageSize = 30;
 
-  /// One page for the current filter. With the default sort, [after] is the
-  /// last row already shown: the next page then starts after it (keyset), so
-  /// rows added or removed in between cannot repeat or skip a row.
+  /// One page for the current filter. With [after], the next page starts after it
+  /// (keyset pagination) for all sort modes, so rows added or removed in between
+  /// cannot repeat or skip a row.
   Future<List<TransactionModel>> _page({
     required int limit,
     TransactionModel? after,
   }) {
     final f = state.filter;
     final dateRange = f.effectiveDateRange;
-    final keyset = after != null && f.sortBy == TransactionSortOption.dateDesc;
+    final keyset = after != null;
     return _repository.getTransactionsPaged(
       limit: limit,
       offset: after == null || keyset ? 0 : state.transactions.length,
       cursorDate: keyset ? after.date : null,
       cursorId: keyset ? after.id : null,
+      cursorAmount: keyset ? Money.toPaise(after.amount) : null,
+      cursorTitle: keyset ? after.description : null,
       type: f.type,
       categoryIds: f.categoryIds,
       tagIds: f.tagIds,
@@ -398,7 +400,10 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
     final requestId = _requestId;
 
     try {
-      final newTxs = await _page(limit: _pageSize, after: state.transactions.last);
+      final newTxs = await _page(
+        limit: _pageSize,
+        after: state.transactions.last,
+      );
 
       if (requestId != _requestId || !mounted) return;
       state = state.copyWith(
@@ -469,7 +474,9 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
   /// budget alert check does not query them again.
   Future<List<BudgetModel>> _refreshDependents({
     String? id,
+    DateTime? txDate,
     bool tagsOrReceiptsChanged = false,
+    bool affectBudget = true,
   }) async {
     _ref.read(accountListProvider.notifier).loadAccounts();
     _ref.invalidate(recentTransactionsProvider);
@@ -479,18 +486,32 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
     } else {
       _ref.invalidate(transactionDetailProvider(id));
     }
+
+    final now = DateTime.now();
+    final isCurrentMonth =
+        txDate == null ||
+        (txDate.year == now.year && txDate.month == now.month);
+    if (isCurrentMonth) {
+      _ref.invalidate(homeMonthSummaryProvider);
+    }
+
     _ref.invalidate(homeInsightsProvider);
     _ref.invalidate(analyticsSummaryProvider);
-    _ref.invalidate(homeMonthSummaryProvider);
     _ref.invalidate(spendingTrendProvider);
-    _ref.invalidate(budgetHistoryProvider);
     _ref.invalidate(suggestedBudgetLimitProvider);
+
     if (tagsOrReceiptsChanged) {
       _ref.invalidate(tagsListProvider);
       _ref.invalidate(receiptGalleryProvider);
     }
-    final budgets = _ref.read(budgetListProvider.notifier);
-    await budgets.loadBudgets();
+
+    if (affectBudget) {
+      _ref.invalidate(budgetHistoryProvider);
+      final budgets = _ref.read(budgetListProvider.notifier);
+      await budgets.loadBudgets();
+      return _ref.read(budgetListProvider).valueOrNull ?? const [];
+    }
+
     return _ref.read(budgetListProvider).valueOrNull ?? const [];
   }
 
@@ -533,7 +554,12 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
       await _repository.createTransaction(tx);
     });
     await fetchInitial(keepDepth: true);
-    final budgets = await _refreshDependents(tagsOrReceiptsChanged: true);
+    final hasTagsOrReceipts = tx.tags.isNotEmpty || tx.receipts.isNotEmpty;
+    final budgets = await _refreshDependents(
+      txDate: tx.date,
+      tagsOrReceiptsChanged: hasTagsOrReceipts,
+      affectBudget: tx.isExpense,
+    );
     if (tx.isExpense) unawaited(BudgetAlertService.evaluate(budgets: budgets));
   }
 
@@ -543,6 +569,9 @@ class TransactionListNotifier extends StateNotifier<TransactionState> {
       await _repository.updateTransaction(tx);
     });
     await fetchInitial(keepDepth: true);
+    // An edit can remove the last tag or receipt, move a transaction into or
+    // out of the current month, or change expense to income. Refresh all
+    // dependent summaries so the previous state is cleared as well.
     final budgets = await _refreshDependents(
       id: tx.id,
       tagsOrReceiptsChanged: true,

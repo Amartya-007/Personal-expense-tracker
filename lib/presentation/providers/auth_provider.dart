@@ -1,8 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/security/auth_service.dart';
+import 'settings_providers.dart';
 
-final authServiceProvider = Provider((ref) => AuthService());
+final authServiceProvider = Provider(
+  (ref) => AuthService(prefs: ref.watch(sharedPreferencesProvider)),
+);
 
 class AuthState {
   final bool isUnlocked;
@@ -37,13 +40,30 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   AuthNotifier(this._authService)
       : super(
-          AuthState(
-            isUnlocked: false,
-            isBiometricsEnabled: false,
-            isReady: false,
-          ),
+          _initialState(_authService.cachedBiometricsEnabled),
         ) {
-    _init();
+    final cached = _authService.cachedBiometricsEnabled;
+    if (cached == null) {
+      _init();
+    } else if (cached) {
+      // Trigger prompt right after mount without blocking first frame.
+      Future.microtask(authenticate);
+    }
+  }
+
+  static AuthState _initialState(bool? cachedBiometrics) {
+    if (cachedBiometrics == null) {
+      return AuthState(
+        isUnlocked: false,
+        isBiometricsEnabled: false,
+        isReady: false,
+      );
+    }
+    return AuthState(
+      isUnlocked: !cachedBiometrics,
+      isBiometricsEnabled: cachedBiometrics,
+      isReady: true,
+    );
   }
 
   Future<void> _init() async {

@@ -703,14 +703,16 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                           color: isSelected ? p.primary : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(
-                          mode.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: isSelected ? p.onPrimary : p.ink,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            mode.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isSelected ? p.onPrimary : p.ink,
+                            ),
                           ),
                         ),
                       ),
@@ -900,8 +902,8 @@ class _ExpenseSplitScreenState extends ConsumerState<ExpenseSplitScreen> {
                   const SizedBox(height: 2),
                   Text(
                     'Share: ${CurrencyFormatter.format(share.allocatedAmount)}',
-                    style: AppText.caption(p.muted),
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
+                    style: AppText.amount(p.muted, size: 12),
                   ),
                 ],
               ],

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -13,6 +14,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/logging/log_category.dart';
+import 'rust_backup_archive_processor.dart';
 
 /// A backup file that cannot be used. [message] is safe to show to the user.
 class BackupException implements Exception {
@@ -24,6 +26,15 @@ class BackupException implements Exception {
 }
 
 class BackupService {
+  BackupService({
+    RustBackupArchiveProcessor? rustArchiveProcessor,
+    this._useRustArchiveEngine = true,
+  }) : _rustArchiveProcessor =
+           rustArchiveProcessor ?? RustBackupArchiveProcessor();
+
+  final RustBackupArchiveProcessor _rustArchiveProcessor;
+  final bool _useRustArchiveEngine;
+
   /// Newest safety backups kept after a new one is made.
   static const int safetyBackupsToKeep = 3;
 
@@ -39,10 +50,15 @@ class BackupService {
     }
   }
 
-  /// Computes SHA-256 hash of a file for integrity verification, streaming it
-  /// so a large database is never held in memory.
-  Future<String> _computeFileSha256(File file) async =>
-      (await sha256.bind(file.openRead()).first).toString();
+  /// Computes SHA-256 hash of a file for integrity verification in a background isolate,
+  /// streaming it so a large database is never held in memory.
+  Future<String> _computeFileSha256(File file) async {
+    final filePath = file.path;
+    return await Isolate.run(() async {
+      final f = File(filePath);
+      return (await sha256.bind(f.openRead()).first).toString();
+    });
+  }
 
   /// Creates a complete restorable snapshot archive containing SQLite database,
   /// receipt files, and manifest metadata.
@@ -245,6 +261,29 @@ class BackupService {
     }
   }
 
+  /// Uses Rust for archive work when its native library is available. The
+  /// existing Dart implementation remains the fallback for unsupported builds.
+  Future<void> _extractAndValidateArchive(
+    File zipFile,
+    Directory destDir, {
+    required bool includeReceipts,
+  }) async {
+    if (_useRustArchiveEngine) {
+      final result = await _rustArchiveProcessor.validateAndExtract(
+        archive: zipFile,
+        destination: destDir,
+        includeReceipts: includeReceipts,
+      );
+      if (result != null) {
+        if (!result.isValid) throw BackupException(result.message);
+        return;
+      }
+    }
+
+    await _extractArchive(zipFile, destDir, includeReceipts: includeReceipts);
+    await _validateManifest(destDir);
+  }
+
   /// Checks the manifest and that the extracted database matches the checksum
   /// it records. The checksum is mandatory: a backup without one cannot be
   /// proven intact.
@@ -300,8 +339,7 @@ class BackupService {
     );
     await dir.create(recursive: true);
     try {
-      await _extractArchive(zipFile, dir, includeReceipts: false);
-      await _validateManifest(dir);
+      await _extractAndValidateArchive(zipFile, dir, includeReceipts: false);
     } finally {
       try {
         if (await dir.exists()) await dir.delete(recursive: true);
@@ -586,14 +624,13 @@ class BackupService {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
       await tempDir.create(recursive: true);
 
-      // Stage 1: Extract the needed entries to tempDir (names are checked)
       if (!await zipFile.exists() || await zipFile.length() == 0) {
         throw const BackupException('The backup file is empty.');
       }
-      await _extractArchive(zipFile, tempDir, includeReceipts: true);
+      // Stage 1 extracts and verifies the manifest and staged DB checksum.
+      await _extractAndValidateArchive(zipFile, tempDir, includeReceipts: true);
 
-      // Stage 2: Validate manifest and staged DB checksum
-      await _validateManifest(tempDir);
+      // Stage 2: Validate the staged SQLite database before any active data changes.
       final stagedDbFile = File(p.join(tempDir.path, AppConstants.dbFileName));
 
       // Stage 3: Validate staged DB (integrity, schema version, tables)

@@ -251,14 +251,20 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen>
               ),
             ),
 
-            // Floating pill navigation bar.
+            // Floating pill navigation bar (constrained for wide screens).
             Positioned(
               left: 14,
               right: 14,
               bottom: navBottom,
-              child: _FloatingNavBar(
-                currentIndex: currentIndex,
-                onSelect: _selectTab,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: _FloatingNavBar(
+                    currentIndex: currentIndex,
+                    onSelect: _selectTab,
+                  ),
+                ),
               ),
             ),
           ],

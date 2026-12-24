@@ -19,14 +19,20 @@ class StartupErrorScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDowngrade = error is DatabaseDowngradeException;
+    final isLocked = error is DatabaseLockedException;
     final title = isDowngrade
         ? 'Update ${AppConstants.appName}'
-        : 'Your data is busy';
+        : isLocked
+        ? 'Your data is busy'
+        : 'Unable to start ${AppConstants.appName}';
     final message = isDowngrade
         ? 'This data was created by a newer version of ${AppConstants.appName}. '
               'Update the app to open it. Your data was not changed.'
-        : 'Another task is still using your data, so it could not be opened. '
-              'Nothing was changed or deleted. Try again in a moment.';
+        : isLocked
+        ? 'Another task is still using your data, so it could not be opened. '
+              'Nothing was changed or deleted. Try again in a moment.'
+        : 'MyKhata could not open its local data or settings. Your existing '
+              'data was not changed. Try again in a moment.';
 
     return Scaffold(
       body: SafeArea(
@@ -57,7 +63,10 @@ class StartupErrorScreen extends StatelessWidget {
                 ),
                 if (onRetry != null) ...[
                   const SizedBox(height: 24),
-                  FilledButton(onPressed: onRetry, child: const Text('Try again')),
+                  FilledButton(
+                    onPressed: onRetry,
+                    child: const Text('Try again'),
+                  ),
                 ],
               ],
             ),

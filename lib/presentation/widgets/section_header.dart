@@ -22,21 +22,39 @@ class SectionHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(title.toUpperCase(), style: AppText.section(p.muted)),
-          if (actionLabel != null && onAction != null)
-            GestureDetector(
+          Expanded(
+            child: Text(
+              title.toUpperCase(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.section(p.muted),
+            ),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            InkWell(
               onTap: onAction,
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  actionLabel!,
-                  style: AppText.section(p.primary),
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36, minWidth: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      actionLabel!,
+                      style: AppText.section(p.primary),
+                    ),
+                  ),
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

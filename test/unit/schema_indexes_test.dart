@@ -114,14 +114,20 @@ void main() {
           'SELECT * FROM transactions WHERE account_id = ? AND deleted_at IS NULL',
           ['a'],
         );
-        expect(byAccount, contains('idx_tx_account'));
+        expect(
+          byAccount,
+          anyOf(contains('idx_tx_account'), contains('idx_tx_acc_date')),
+        );
 
         final byCategory = await _plan(
           db,
           'SELECT SUM(amount) FROM transactions WHERE category_id = ? AND deleted_at IS NULL',
           ['c'],
         );
-        expect(byCategory, contains('idx_tx_category'));
+        expect(
+          byCategory,
+          anyOf(contains('idx_tx_category'), contains('idx_tx_history_cover')),
+        );
 
         final khata = await _plan(
           db,

@@ -95,8 +95,8 @@ void main() {
 
     expect(today.color, p.primarySoft);
     expect(today.border, isNull);
-    expect(selected.color, isNull);
-    expect((selected.border! as Border).top.color, p.primary);
+    expect(selected.color, p.primary);
+    expect(selected.border, isNull);
     expect(plain.color, isNull);
     expect(plain.border, isNull);
   });

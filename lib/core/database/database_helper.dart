@@ -131,6 +131,10 @@ class DatabaseHelper {
   static String? get customDatabasePath => _customDatabasePath;
   String? get activeCustomPath => _customDatabasePath;
 
+  /// Resolves the active SQLite database file path on disk.
+  Future<String> getDatabasePath() async =>
+      _customDatabasePath ?? await _defaultDatabasePath();
+
   // Callers that arrive while the database is opening share that one open.
   static Future<Database>? _opening;
 
@@ -303,6 +307,9 @@ class DatabaseHelper {
               ? null
               : rows.first.values.first?.toString();
           await db.execute('PRAGMA synchronous = NORMAL');
+          await db.execute('PRAGMA cache_size = -64000');
+          await db.execute('PRAGMA temp_store = MEMORY');
+          await db.execute('PRAGMA mmap_size = 268435456');
         } catch (_) {}
       },
       onCreate: _onCreate,

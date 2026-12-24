@@ -181,203 +181,210 @@ class _KhataListScreenState extends ConsumerState<KhataListScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          // ── Tab 1: People Ledger ─────────────────────────────────────────
-          RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(khataSummaryProvider);
-              ref.invalidate(khataPeopleListProvider);
-            },
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.md,
-                MediaQuery.of(context).padding.bottom + 90,
-              ),
-              children: [
-                // Overall summary card
-                FadeSlideIn(
-                  child: summaryAsync.when(
-                    data: (summary) => _KhataOverviewCard(summary: summary),
-                    loading: () => const _KhataOverviewSkeleton(),
-                    error: (_, __) => const SizedBox.shrink(),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Search bar
-                FadeSlideIn(
-                  index: 1,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: _onSearchChanged,
-                    style: AppText.body(p.ink),
-                    decoration:
-                        appFieldDecoration(
-                          p,
-                          hint: 'Search people by name or phone...',
-                        ).copyWith(
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(
-                                    Icons.clear_rounded,
-                                    size: 18,
-                                  ),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    _onSearchChanged('');
-                                    setState(() {});
-                                  },
-                                )
-                              : null,
-                        ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Filter chips
-                FadeSlideIn(
-                  index: 2,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _filterChip(context, 'All', 'all', currentFilter),
-                        const SizedBox(width: 8),
-                        _filterChip(
-                          context,
-                          "You'll Get",
-                          'receivable',
-                          currentFilter,
-                        ),
-                        const SizedBox(width: 8),
-                        _filterChip(
-                          context,
-                          "You'll Give",
-                          'payable',
-                          currentFilter,
-                        ),
-                        const SizedBox(width: 8),
-                        _filterChip(
-                          context,
-                          'Settled',
-                          'settled',
-                          currentFilter,
-                        ),
-                        const SizedBox(width: 8),
-                        _filterChip(
-                          context,
-                          'Archived',
-                          'archived',
-                          currentFilter,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // People list
-                peopleAsync.when(
-                  data: (people) {
-                    if (people.isEmpty) {
-                      return EmptyState(
-                        compact: true,
-                        emoji: '👥',
-                        title: currentFilter == 'archived'
-                            ? 'No archived people'
-                            : (_searchController.text.isNotEmpty
-                                  ? 'No matching people found'
-                                  : 'No Khata records yet'),
-                        message: _searchController.text.isNotEmpty
-                            ? 'Try searching with a different name or phone number.'
-                            : 'Add friends, roommates, or family members to track money lent or borrowed.',
-                        actionLabel:
-                            currentFilter != 'archived' &&
-                                _searchController.text.isEmpty
-                            ? 'Add First Person'
-                            : null,
-                        onAction: _openAddPersonMenu,
-                      );
-                    }
-
-                    return Column(
-                      children: people.map((person) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: _PersonTile(person: person),
-                        );
-                      }).toList(),
-                    );
-                  },
-                  loading: () => const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: CircularProgressIndicator(),
-                    ),
-                  ),
-                  error: (err, _) => Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text('Error loading people: $err'),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // ── Tab 2: Groups ────────────────────────────────────────────────
-          RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(expenseGroupListProvider);
-            },
-            child: groupsAsync.when(
-              data: (groups) {
-                if (groups.isEmpty) {
-                  return ListView(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    children: [
-                      EmptyState(
-                        compact: true,
-                        emoji: '👥',
-                        title: 'No groups created yet',
-                        message: 'Create groups like Roommates, Goa Trip, or Office Lunch to easily split expenses repeatedly.',
-                        actionLabel: 'Create First Group',
-                        onAction: () => AppRoutes.push(
-                          context,
-                          const CreateEditGroupScreen(),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-
-                return ListView.separated(
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              // ── Tab 1: People Ledger ─────────────────────────────────────────
+              RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(khataSummaryProvider);
+                  ref.invalidate(khataPeopleListProvider);
+                },
+                child: ListView(
                   padding: EdgeInsets.fromLTRB(
                     AppSpacing.md,
                     AppSpacing.sm,
                     AppSpacing.md,
                     MediaQuery.of(context).padding.bottom + 90,
                   ),
-                  itemCount: groups.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (ctx, i) {
-                    final group = groups[i];
-                    return _GroupTile(group: group);
+                  children: [
+                    // Overall summary card
+                    FadeSlideIn(
+                      child: summaryAsync.when(
+                        data: (summary) => _KhataOverviewCard(summary: summary),
+                        loading: () => const _KhataOverviewSkeleton(),
+                        error: (_, __) => const SizedBox.shrink(),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Search bar
+                    FadeSlideIn(
+                      index: 1,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: _onSearchChanged,
+                        style: AppText.body(p.ink),
+                        decoration:
+                            appFieldDecoration(
+                              p,
+                              hint: 'Search people by name or phone...',
+                            ).copyWith(
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(
+                                        Icons.clear_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        _onSearchChanged('');
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // Filter chips
+                    FadeSlideIn(
+                      index: 2,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _filterChip(context, 'All', 'all', currentFilter),
+                            const SizedBox(width: 8),
+                            _filterChip(
+                              context,
+                              "You'll Get",
+                              'receivable',
+                              currentFilter,
+                            ),
+                            const SizedBox(width: 8),
+                            _filterChip(
+                              context,
+                              "You'll Give",
+                              'payable',
+                              currentFilter,
+                            ),
+                            const SizedBox(width: 8),
+                            _filterChip(
+                              context,
+                              'Settled',
+                              'settled',
+                              currentFilter,
+                            ),
+                            const SizedBox(width: 8),
+                            _filterChip(
+                              context,
+                              'Archived',
+                              'archived',
+                              currentFilter,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+
+                    // People list
+                    peopleAsync.when(
+                      data: (people) {
+                        if (people.isEmpty) {
+                          return EmptyState(
+                            compact: true,
+                            emoji: '👥',
+                            title: currentFilter == 'archived'
+                                ? 'No archived people'
+                                : (_searchController.text.isNotEmpty
+                                      ? 'No matching people found'
+                                      : 'No Khata records yet'),
+                            message: _searchController.text.isNotEmpty
+                                ? 'Try searching with a different name or phone number.'
+                                : 'Add friends, roommates, or family members to track money lent or borrowed.',
+                            actionLabel:
+                                currentFilter != 'archived' &&
+                                    _searchController.text.isEmpty
+                                ? 'Add First Person'
+                                : null,
+                            onAction: _openAddPersonMenu,
+                          );
+                        }
+
+                        return Column(
+                          children: people.map((person) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _PersonTile(person: person),
+                            );
+                          }).toList(),
+                        );
+                      },
+                      loading: () => const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(32),
+                          child: CircularProgressIndicator(),
+                        ),
+                      ),
+                      error: (err, _) => Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text('Error loading people: $err'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // ── Tab 2: Groups ────────────────────────────────────────────────
+              RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(expenseGroupListProvider);
+                },
+                child: groupsAsync.when(
+                  data: (groups) {
+                    if (groups.isEmpty) {
+                      return ListView(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        children: [
+                          EmptyState(
+                            compact: true,
+                            emoji: '👥',
+                            title: 'No groups created yet',
+                            message: 'Create groups like Roommates, Goa Trip, or Office Lunch to easily split expenses repeatedly.',
+                            actionLabel: 'Create First Group',
+                            onAction: () => AppRoutes.push(
+                              context,
+                              const CreateEditGroupScreen(),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    return ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.sm,
+                        AppSpacing.md,
+                        MediaQuery.of(context).padding.bottom + 90,
+                      ),
+                      itemCount: groups.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (ctx, i) {
+                        final group = groups[i];
+                        return _GroupTile(group: group);
+                      },
+                    );
                   },
-                );
-              },
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (err, _) =>
-                  Center(child: Text('Error loading groups: $err')),
-            ),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (err, _) =>
+                      Center(child: Text('Error loading groups: $err')),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: p.primary,
@@ -461,7 +468,7 @@ class _GroupTile extends StatelessWidget {
                         child: Text(
                           group.name,
                           style: AppText.bodyStrong(p.ink),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -489,22 +496,29 @@ class _GroupTile extends StatelessWidget {
                   Text(
                     group.description ?? '${group.memberCount} members',
                     style: AppText.caption(p.muted),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                   ),
                 ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: p.surface2,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '${group.memberCount} members',
-                style: AppText.caption(p.primary)
-                    .copyWith(fontWeight: FontWeight.bold),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: p.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${group.memberCount} members',
+                    maxLines: 1,
+                    style: AppText.caption(p.primary)
+                        .copyWith(fontWeight: FontWeight.bold),
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 4),
@@ -709,7 +723,7 @@ class _PersonTile extends StatelessWidget {
                       Flexible(
                         child: Text(
                           person.name,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppText.body(p.ink)
                               .copyWith(fontWeight: FontWeight.w600),

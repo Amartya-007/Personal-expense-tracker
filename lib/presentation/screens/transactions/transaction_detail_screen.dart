@@ -163,8 +163,7 @@ class _DetailBody extends StatelessWidget {
                   Text(
                     tx.description,
                     textAlign: TextAlign.center,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                     style: AppText.title(p.ink),
                   ),
                   const SizedBox(height: 8),
@@ -248,10 +247,20 @@ class _DetailBody extends StatelessWidget {
                               ],
                             ),
                           ),
-                          Text(
-                            CurrencyFormatter.format(tx.splits[i].amount),
-                            style: AppText.body(p.ink).copyWith(
-                              fontWeight: FontWeight.w700,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            flex: 0,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 140),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  CurrencyFormatter.format(tx.splits[i].amount),
+                                  maxLines: 1,
+                                  style: AppText.amount(p.ink, size: 14),
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -395,26 +404,45 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         border: isLast ? null : Border(bottom: BorderSide(color: p.border)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(label, style: AppText.caption(p.muted)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: AppText.bodyStrong(p.ink),
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 280 || textScale > 1.35) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: AppText.caption(p.muted)),
+                const SizedBox(height: 2),
+                Text(value, style: AppText.bodyStrong(p.ink)),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: 96,
+                  maxWidth: constraints.maxWidth * 0.42,
+                ),
+                child: Text(label, style: AppText.caption(p.muted)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.right,
+                  style: AppText.bodyStrong(p.ink),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

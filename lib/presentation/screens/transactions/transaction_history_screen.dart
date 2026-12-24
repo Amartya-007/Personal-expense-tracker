@@ -142,10 +142,11 @@ class _TransactionHistoryScreenState
   }
 
   List<List<TransactionModel>> _groupDays(List<TransactionModel> txs) {
-    final groups = <String, List<TransactionModel>>{};
+    final groups = <int, List<TransactionModel>>{};
     for (final tx in txs) {
       final d = tx.date;
-      groups.putIfAbsent('${d.year}-${d.month}-${d.day}', () => []).add(tx);
+      final key = d.year * 10000 + d.month * 100 + d.day;
+      groups.putIfAbsent(key, () => []).add(tx);
     }
     return groups.values.toList();
   }
@@ -174,134 +175,142 @@ class _TransactionHistoryScreenState
       backgroundColor: p.background,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            // Title (Recently deleted lives in Settings → Data).
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                18,
-                AppSpacing.lg,
-                18,
-                AppSpacing.md,
-              ),
-              child: Row(
-                children: [Text('Transactions', style: AppText.display(p.ink))],
-              ),
-            ),
-
-            // Search bar + Filter button with active count badge
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _searchController,
-                      builder: (context, value, _) => TextField(
-                        controller: _searchController,
-                        onChanged: _onSearchChanged,
-                        textInputAction: TextInputAction.search,
-                        inputFormatters: [
-                          LengthLimitingTextInputFormatter(100),
-                        ],
-                        style: AppText.body(p.ink),
-                        decoration:
-                            appFieldDecoration(
-                              p,
-                              hint:
-                                  'Search merchant, note, amount, category...',
-                            ).copyWith(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 15,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                color: p.muted,
-                              ),
-                              suffixIcon: value.text.isNotEmpty
-                                  ? IconButton(
-                                      tooltip: 'Clear search',
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                      ),
-                                      onPressed: _clearSearch,
-                                    )
-                                  : null,
-                            ),
-                      ),
-                    ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 800),
+            child: Column(
+              children: [
+                // Title (Recently deleted lives in Settings → Data).
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    18,
+                    AppSpacing.lg,
+                    18,
+                    AppSpacing.md,
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  IconSquareButton(
-                    icon: Icons.tune_rounded,
-                    iconSize: 20,
-                    size: 52,
-                    onTap: _openFilterSheet,
-                    semanticLabel: 'Filters',
-                    badge: activeCount > 0
-                        ? Positioned(
-                            right: 2,
-                            top: 2,
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: p.secondary,
-                                shape: BoxShape.circle,
-                              ),
-                              constraints: const BoxConstraints(
-                                minWidth: 18,
-                                minHeight: 18,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '$activeCount',
-                                style: AppText.caption(p.onPrimary).copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
+                  child: Row(
+                    children: [
+                      Text('Transactions', style: AppText.display(p.ink)),
+                    ],
+                  ),
+                ),
+
+                // Search bar + Filter button with active count badge
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _searchController,
+                          builder: (context, value, _) => TextField(
+                            controller: _searchController,
+                            onChanged: _onSearchChanged,
+                            textInputAction: TextInputAction.search,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(100),
+                            ],
+                            style: AppText.body(p.ink),
+                            decoration:
+                                appFieldDecoration(
+                                  p,
+                                  hint: 'Search merchant, note, amount, category...',
+                                ).copyWith(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 15,
+                                  ),
+                                  prefixIcon: Icon(
+                                    Icons.search_rounded,
+                                    color: p.muted,
+                                  ),
+                                  suffixIcon: value.text.isNotEmpty
+                                      ? IconButton(
+                                          tooltip: 'Clear search',
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                          ),
+                                          onPressed: _clearSearch,
+                                        )
+                                      : null,
                                 ),
-                              ),
-                            ),
-                          )
-                        : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      IconSquareButton(
+                        icon: Icons.tune_rounded,
+                        iconSize: 20,
+                        size: 52,
+                        onTap: _openFilterSheet,
+                        semanticLabel: 'Filters',
+                        badge: activeCount > 0
+                            ? Positioned(
+                                right: 2,
+                                top: 2,
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: p.secondary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 18,
+                                    minHeight: 18,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '$activeCount',
+                                    style: AppText.caption(p.onPrimary)
+                                        .copyWith(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                  ),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+
+                // Quick-filter chips (independent toggles via the existing filter path)
+                _QuickFilterChips(filter: filter),
+
+                // Active Removable Filter Chips
+                if (filter.hasAnyFilter)
+                  _ActiveFilterChips(
+                    filter: filter,
+                    searchController: _searchController,
+                    onClearAll: _clearAll,
+                  ),
+
+                // Summary Banner
+                if (!state.isLoading || state.transactions.isNotEmpty)
+                  _SummaryBanner(
+                    count: state.totalCount,
+                    totalExpense: state.totalExpense,
+                    totalIncome: state.totalIncome,
+                  ),
+
+                // List
+                Expanded(
+                  child: _buildBody(
+                    context,
+                    p,
+                    state,
+                    groups,
+                    filter.hasAnyFilter,
+                    bottom,
+                    isMasked,
+                  ),
+                ),
+              ],
             ),
-
-            // Quick-filter chips (independent toggles via the existing filter path)
-            _QuickFilterChips(filter: filter),
-
-            // Active Removable Filter Chips
-            if (filter.hasAnyFilter)
-              _ActiveFilterChips(
-                filter: filter,
-                searchController: _searchController,
-                onClearAll: _clearAll,
-              ),
-
-            // Summary Banner
-            if (!state.isLoading || state.transactions.isNotEmpty)
-              _SummaryBanner(
-                count: state.totalCount,
-                totalExpense: state.totalExpense,
-                totalIncome: state.totalIncome,
-              ),
-
-            // List
-            Expanded(
-              child: _buildBody(
-                context,
-                p,
-                state,
-                groups,
-                filter.hasAnyFilter,
-                bottom,
-                isMasked,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -395,6 +404,7 @@ class _TransactionHistoryScreenState
     );
   }
 }
+
 /// A row of independent quick-filter toggles above the active-filter chips.
 /// Each chip reflects the current [filter] and applies/clears exactly one
 /// filter via the existing updateFilter path, staying in sync with
@@ -427,10 +437,9 @@ class _QuickFilterChips extends ConsumerWidget {
               notifier.setFilter(view.filter);
             }
           },
-          onLongPress:
-              view.isPreset
-                  ? null
-                  : () => _confirmDeleteView(context, ref, view),
+          onLongPress: view.isPreset
+              ? null
+              : () => _confirmDeleteView(context, ref, view),
         ),
     ];
 
@@ -498,16 +507,15 @@ class _SavedViewChip extends StatelessWidget {
           color: isActive ? p.primary : p.surface,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: isActive ? Colors.transparent : p.border),
-          boxShadow:
-              isActive
-                  ? [
-                    BoxShadow(
-                      color: p.primary.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                  : null,
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: p.primary.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -516,19 +524,17 @@ class _SavedViewChip extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               view.name,
-              style: AppText.caption(isActive ? p.onPrimary : p.ink).copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppText.caption(isActive ? p.onPrimary : p.ink)
+                  .copyWith(fontWeight: FontWeight.w700),
             ),
             if (!view.isPreset) ...[
               const SizedBox(width: 4),
               Icon(
                 Icons.bookmark_rounded,
                 size: 12,
-                color:
-                    isActive
-                        ? p.onPrimary.withValues(alpha: 0.7)
-                        : p.primary,
+                color: isActive
+                    ? p.onPrimary.withValues(alpha: 0.7)
+                    : p.primary,
               ),
             ],
           ],
@@ -545,30 +551,29 @@ void _confirmDeleteView(
 ) {
   showDialog(
     context: context,
-    builder:
-        (ctx) => AlertDialog(
-          title: Text('Delete "${view.name}"?'),
-          content: const Text(
-            'This saved view preset will be removed from your filter bar.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref.read(savedViewsProvider.notifier).deleteView(view.id);
-                if (ref.read(activeSavedViewIdProvider) == view.id) {
-                  ref.read(activeSavedViewIdProvider.notifier).state = null;
-                }
-              },
-              child: const Text('Delete'),
-            ),
-          ],
+    builder: (ctx) => AlertDialog(
+      title: Text('Delete "${view.name}"?'),
+      content: const Text(
+        'This saved view preset will be removed from your filter bar.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
         ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: Colors.red),
+          onPressed: () {
+            Navigator.pop(ctx);
+            ref.read(savedViewsProvider.notifier).deleteView(view.id);
+            if (ref.read(activeSavedViewIdProvider) == view.id) {
+              ref.read(activeSavedViewIdProvider.notifier).state = null;
+            }
+          },
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -899,9 +904,8 @@ class _ActiveFilterChips extends ConsumerWidget {
                         const SizedBox(width: 4),
                         Text(
                           'Save view',
-                          style: AppText.caption(p.primary).copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: AppText.caption(p.primary)
+                              .copyWith(fontWeight: FontWeight.w700),
                         ),
                       ],
                     ),
@@ -918,9 +922,8 @@ class _ActiveFilterChips extends ConsumerWidget {
                     ),
                     child: Text(
                       'Clear all',
-                      style: AppText.caption(p.muted).copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: AppText.caption(p.muted)
+                          .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
@@ -988,16 +991,12 @@ Future<void> _showSaveViewDialog(
                         child: Container(
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            color:
-                                selectedEmoji == em
-                                    ? p.primary.withValues(alpha: 0.2)
-                                    : p.surface2,
+                            color: selectedEmoji == em
+                                ? p.primary.withValues(alpha: 0.2)
+                                : p.surface2,
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color:
-                                  selectedEmoji == em
-                                      ? p.primary
-                                      : p.border,
+                              color: selectedEmoji == em ? p.primary : p.border,
                             ),
                           ),
                           child: Text(em, style: const TextStyle(fontSize: 18)),
@@ -1035,11 +1034,13 @@ Future<void> _showSaveViewDialog(
   );
 
   if (saved == true && nameController.text.trim().isNotEmpty) {
-    final newView = await ref.read(savedViewsProvider.notifier).saveView(
-      name: nameController.text.trim(),
-      icon: selectedEmoji,
-      filter: filter,
-    );
+    final newView = await ref
+        .read(savedViewsProvider.notifier)
+        .saveView(
+          name: nameController.text.trim(),
+          icon: selectedEmoji,
+          filter: filter,
+        );
     ref.read(activeSavedViewIdProvider.notifier).state = newView.id;
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1126,8 +1127,7 @@ class _SummaryBanner extends StatelessWidget {
           Flexible(
             child: Text(
               '$count ${count == 1 ? 'Transaction' : 'Transactions'}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               style: AppText.caption(p.ink)
                   .copyWith(fontWeight: FontWeight.w700),
             ),

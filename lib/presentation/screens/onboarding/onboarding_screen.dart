@@ -334,16 +334,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final showBack = _step > 0 && _step < _lastStep;
     final showSkip = _step > 0 && _step < 4;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 20, 6),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Row(
         children: [
           SizedBox(
-            width: 56,
+            width: 72,
             child: showBack
-                ? TextButton(
-                    onPressed: _back,
-                    style: TextButton.styleFrom(foregroundColor: p.muted),
-                    child: const Text('‹ Back'),
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _back,
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.muted,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        minimumSize: const Size(60, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                      label: const Text('Back'),
+                    ),
                   )
                 : null,
           ),
@@ -367,12 +376,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
           ),
           SizedBox(
-            width: 56,
+            width: 72,
             child: showSkip
-                ? TextButton(
-                    onPressed: _next,
-                    style: TextButton.styleFrom(foregroundColor: p.muted),
-                    child: const Text('Skip'),
+                ? Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _next,
+                      style: TextButton.styleFrom(
+                        foregroundColor: p.muted,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        minimumSize: const Size(56, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Skip'),
+                    ),
                   )
                 : null,
           ),
@@ -431,16 +448,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     bool center = false,
   }) {
     return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      builder: (context, constraints) => Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight - 36),
-          child: Column(
-            crossAxisAlignment: crossAxisAlignment,
-            mainAxisAlignment: center
-                ? MainAxisAlignment.center
-                : MainAxisAlignment.start,
-            children: children,
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.maxHeight - 36,
+              ),
+              child: Column(
+                crossAxisAlignment: crossAxisAlignment,
+                mainAxisAlignment: center
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
+                children: children,
+              ),
+            ),
           ),
         ),
       ),
@@ -565,8 +590,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             onChanged: (v) {
               // Live: re-enable Continue and update the message per keystroke.
               setState(() {
-                _accountError =
-                    (v.trim().isEmpty && _queuedAccounts.isEmpty)
+                _accountError = (v.trim().isEmpty && _queuedAccounts.isEmpty)
                     ? 'Enter an account name.'
                     : null;
               });

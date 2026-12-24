@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:timezone/data/latest_10y.dart' as tz_data;
-import 'package:timezone/timezone.dart' as tz;
+import 'package:sqflite/sqflite.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/database/database_helper.dart';
@@ -24,98 +24,116 @@ import 'services/notifications/notification_service.dart';
 import 'services/sms/sms_parser_service.dart';
 
 void main() async {
+  final startupWatch = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Strictly offline-first: never stall startup or attempt HTTP calls to
+  // download fonts on launch.
+  GoogleFonts.config.allowRuntimeFetching = false;
+
   FlutterError.onError = (details) {
-    AppLogger.error('Flutter framework error', error: details.exception, stackTrace: details.stack);
+    AppLogger.error(
+      'Flutter framework error',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
   };
 
   await runZonedGuarded(
     () async {
-      try {
-        await NotificationService.init();
-      } catch (e, st) {
-        await AppLogger.error(
-          'NotificationService.init failed',
-          error: e,
-          stackTrace: st,
-          category: LogCategory.app,
-        );
-      }
+      final dbWatch = Stopwatch()..start();
+      final dbFuture = _initDatabaseSafe().whenComplete(dbWatch.stop);
 
-      try {
-        _initTimeZones();
-      } catch (e, st) {
-        await AppLogger.error(
-          'Time zone setup failed',
-          error: e,
-          stackTrace: st,
-          category: LogCategory.app,
-        );
-      }
-
-      AppLogger.info(
-        'App started',
-        category: LogCategory.app,
-        details: 'version ${AppConstants.appVersion}',
+      final prefsWatch = Stopwatch()..start();
+      final prefsFuture = SharedPreferences.getInstance().whenComplete(
+        prefsWatch.stop,
       );
 
-      await _openDatabaseThenRun();
+      final dbResult = await dbFuture;
+      if (dbResult is DatabaseDowngradeException) {
+        runApp(StartupErrorApp(error: dbResult));
+        return;
+      }
+      if (dbResult is DatabaseLockedException) {
+        runApp(StartupErrorApp(error: dbResult, onRetry: main));
+        return;
+      }
+      if (dbResult is! Database) {
+        runApp(
+          StartupErrorApp(
+            error:
+                dbResult ??
+                StateError('Database initialization returned no database.'),
+            onRetry: main,
+          ),
+        );
+        return;
+      }
+
+      late final SharedPreferences prefs;
+      try {
+        prefs = await prefsFuture;
+      } catch (error) {
+        runApp(StartupErrorApp(error: error, onRetry: main));
+        return;
+      }
+
+      final bool isOnboardingComplete =
+          prefs.getBool(AppConstants.prefIsOnboardingComplete) ?? false;
+      AppHaptics.enabled =
+          prefs.getBool(AppConstants.prefHapticsEnabled) ?? true;
+
+      final preFrameMs = startupWatch.elapsedMilliseconds;
+
+      runApp(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MyKhataApp(isOnboardingComplete: isOnboardingComplete),
+        ),
+      );
+
+      // Defer non-essential platform/plugin initialization until after the
+      // first frame has been rendered so cold start stays fast.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        startupWatch.stop();
+        AppLogger.info(
+          'App started',
+          category: LogCategory.app,
+          details:
+              'v${AppConstants.appVersion}, preFrame=${preFrameMs}ms, '
+              'firstFrame=${startupWatch.elapsedMilliseconds}ms, '
+              'db=${dbWatch.elapsedMilliseconds}ms, '
+              'prefs=${prefsWatch.elapsedMilliseconds}ms',
+        );
+        unawaited(
+          NotificationService.init().catchError((e, st) {
+            AppLogger.error(
+              'NotificationService.init failed',
+              error: e,
+              stackTrace: st,
+              category: LogCategory.app,
+            );
+          }),
+        );
+      });
     },
     (error, stack) {
-      AppLogger.error('Uncaught async error', error: error, stackTrace: stack, category: LogCategory.app);
+      AppLogger.error(
+        'Uncaught async error',
+        error: error,
+        stackTrace: stack,
+        category: LogCategory.app,
+      );
     },
   );
 }
 
-/// Loads time zone rules and sets the local zone, for reminders scheduled
-/// with `zonedSchedule`.
-void _initTimeZones() {
-  tz_data.initializeTimeZones();
-  tz.setLocalLocation(_deviceLocation());
-}
-
-/// The time zone whose current offset and abbreviation match the device.
-/// Dart exposes only the offset and abbreviation, not the IANA name, so the
-/// first zone with the same offset is used when no abbreviation matches.
-tz.Location _deviceLocation() {
-  final now = DateTime.now();
-  final offset = now.timeZoneOffset.inMilliseconds;
-  tz.Location? sameOffset;
-  for (final location in tz.timeZoneDatabase.locations.values) {
-    final zone = location.timeZone(now.millisecondsSinceEpoch);
-    if (zone.offset != offset) continue;
-    if (zone.abbreviation == now.timeZoneName) return location;
-    sameOffset ??= location;
-  }
-  return sameOffset ?? tz.UTC;
-}
-
-/// Opens the database before the app starts. A database written by a newer
-/// app version, or one that stays locked, shows [StartupErrorApp] and
-/// changes nothing. Other open failures are logged by [DatabaseHelper] and
-/// the app starts as before; its screens show their own error states.
-Future<void> _openDatabaseThenRun() async {
+Future<Object?> _initDatabaseSafe() async {
   try {
-    await DatabaseHelper.instance.database;
-  } on DatabaseDowngradeException catch (e) {
-    runApp(StartupErrorApp(error: e));
-    return;
-  } on DatabaseLockedException catch (e) {
-    runApp(StartupErrorApp(error: e, onRetry: _openDatabaseThenRun));
-    return;
-  } catch (_) {}
-
-  final prefs = await SharedPreferences.getInstance();
-  final bool isOnboardingComplete =
-      prefs.getBool(AppConstants.prefIsOnboardingComplete) ?? false;
-  AppHaptics.enabled = prefs.getBool(AppConstants.prefHapticsEnabled) ?? true;
-
-  runApp(
-    ProviderScope(
-      child: MyKhataApp(isOnboardingComplete: isOnboardingComplete),
-    ),
-  );
+    return await DatabaseHelper.instance.database;
+  } catch (e) {
+    return e;
+  }
 }
 
 class MyKhataApp extends ConsumerStatefulWidget {
@@ -157,11 +175,14 @@ class _MyKhataAppState extends ConsumerState<MyKhataApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     ref.read(authProvider.notifier).handleAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      SmsParserService().processPendingMessages().then((count) {
-        if (count > 0) {
-          ref.invalidate(smsQueueProvider('detected'));
-        }
-      }).catchError((_) {});
+      SmsParserService()
+          .processPendingMessages()
+          .then((count) {
+            if (count > 0) {
+              ref.invalidate(smsQueueProvider('detected'));
+            }
+          })
+          .catchError((_) {});
     }
   }
 

@@ -1,27 +1,28 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_palette.dart';
-import '../../../core/theme/app_radius.dart';
-import '../../../core/theme/app_spacing.dart';
-import '../../../core/theme/app_text.dart';
 import '../../../domain/tiffin/month_view.dart';
 import '../../../domain/tiffin/tiffin_dates.dart';
-import '../../../domain/tiffin/tiffin_types.dart';
-import '../../widgets/app_card.dart';
+import 'tiffin_design.dart';
 
 const _monthNames = [
-  'January', 'February', 'March', 'April', 'May', 'June', 'July',
-  'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 const _weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-/// Monthly tiffin calendar. Pure presentation: all data comes in as
-/// parameters and every change goes out through a callback.
-///
-/// [month] is 'YYYY-MM'; [today] and [selectedDate] are 'YYYY-MM-DD'.
-/// [days] is the output of `buildMonth` (dates without meals may be absent).
-/// [onMonthChanged] receives -1 (previous) or +1 (next).
-/// Day cells carry `ValueKey('tiffin-day-YYYY-MM-DD')`.
+/// Full month grid. Selected day is a filled circle-cornered tile, today is a
+/// soft tint, and every meal gets a status glyph with its own shape.
 class TiffinCalendar extends StatelessWidget {
   const TiffinCalendar({
     super.key,
@@ -45,74 +46,80 @@ class TiffinCalendar extends StatelessWidget {
     final p = context.palette;
     final first = parseIsoDate('$month-01');
     final dayCount = DateTime.utc(first.year, first.month + 1, 0).day;
-    final lead = first.weekday - 1; // Monday-first grid
+    final lead = first.weekday - 1;
     final rows = ((lead + dayCount) / 7).ceil();
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              IconButton(
-                key: const ValueKey('tiffin-prev-month'),
-                tooltip: 'Previous month',
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: () => onMonthChanged(-1),
-              ),
-              Expanded(
-                child: Semantics(
-                  header: true,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              key: const ValueKey('tiffin-prev-month'),
+              tooltip: 'Previous month',
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () => onMonthChanged(-1),
+            ),
+            Expanded(
+              child: Semantics(
+                header: true,
+                liveRegion: true,
+                child: AnimatedSwitcher(
+                  duration: tiffinMotion(context),
                   child: Text(
                     '${_monthNames[first.month - 1]} ${first.year}',
+                    key: ValueKey(month),
                     textAlign: TextAlign.center,
-                    style: AppText.title(p.ink),
+                    style: TextStyle(
+                      color: p.ink,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
-              IconButton(
-                key: const ValueKey('tiffin-next-month'),
-                tooltip: 'Next month',
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: () => onMonthChanged(1),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              for (final l in _weekdayLetters)
-                Expanded(
-                  child: ExcludeSemantics(
-                    child: Center(
-                      child: Text(
-                        l,
-                        style: AppText.overline(p.muted).copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+            ),
+            IconButton(
+              key: const ValueKey('tiffin-next-month'),
+              tooltip: 'Next month',
+              icon: const Icon(Icons.chevron_right_rounded),
+              onPressed: () => onMonthChanged(1),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (final l in _weekdayLetters)
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Center(
+                    child: Text(
+                      l,
+                      style: TextStyle(
+                        color: p.muted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (var r = 0; r < rows; r++)
+          Row(
+            children: [
+              for (var c = 0; c < 7; c++)
+                Expanded(child: _cell(r * 7 + c - lead + 1, dayCount)),
             ],
           ),
-          const SizedBox(height: AppSpacing.xs),
-          for (var r = 0; r < rows; r++)
-            Row(
-              children: [
-                for (var c = 0; c < 7; c++)
-                  Expanded(
-                    child: _cell(context, r * 7 + c - lead + 1, dayCount),
-                  ),
-              ],
-            ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _cell(BuildContext context, int day, int dayCount) {
+  Widget _cell(int day, int dayCount) {
     if (day < 1 || day > dayCount) return const SizedBox(height: _cellHeight);
     final date = '$month-${day.toString().padLeft(2, '0')}';
     return _DayCell(
@@ -127,8 +134,7 @@ class TiffinCalendar extends StatelessWidget {
   }
 }
 
-const double _cellHeight = 60;
-const double _glyph = 11;
+const double _cellHeight = 56;
 
 class _DayCell extends StatelessWidget {
   const _DayCell({
@@ -161,11 +167,7 @@ class _DayCell extends StatelessWidget {
       }
     }
 
-    final decoration = BoxDecoration(
-      color: isToday ? p.primarySoft : null,
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      border: isSelected ? Border.all(color: p.primary, width: 2) : null,
-    );
+    final fg = isSelected ? p.onPrimary : p.ink;
 
     return Semantics(
       button: true,
@@ -174,49 +176,55 @@ class _DayCell extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.sm),
+        borderRadius: BorderRadius.circular(TiffinTokens.rControl),
         onTap: onTap,
-        child: Container(
-          height: _cellHeight,
-          margin: const EdgeInsets.all(1),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-          decoration: decoration,
+        child: AnimatedContainer(
+          duration: tiffinMotion(context),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: _cellHeight),
+          margin: const EdgeInsets.all(2),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? p.primary
+                : isToday
+                ? p.primarySoft
+                : null,
+            borderRadius: BorderRadius.circular(TiffinTokens.rControl),
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 '$day',
-                style: AppText.bodyStrong(
-                  isToday
-                      ? p.primary
-                      : isSelected
-                          ? p.primary
-                          : p.ink,
-                ).copyWith(
-                  fontWeight: isToday || isSelected ? FontWeight.bold : FontWeight.w500,
+                style: TextStyle(
+                  color: isToday && !isSelected ? p.primary : fg,
+                  fontSize: 15,
+                  fontWeight: isToday || isSelected
+                      ? FontWeight.w800
+                      : FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 2),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 2,
-                runSpacing: 2,
-                children: [for (final m in meals) _indicator(p, m.status)],
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 12,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 1,
+                  children: [
+                    for (final m in meals)
+                      Icon(
+                        m.status.icon,
+                        size: 12,
+                        color: isSelected ? p.onPrimary : m.status.color(p),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ),
     );
-  }
-
-  Widget _indicator(AppPalette p, MealStatus s) {
-    final (icon, color) = switch (s) {
-      MealStatus.taken => (Icons.check_circle_rounded, p.income),
-      MealStatus.skipped => (Icons.skip_next_rounded, p.expense),
-      MealStatus.pending => (Icons.radio_button_unchecked_rounded, p.muted),
-      MealStatus.cancelled => (Icons.block_rounded, p.secondary),
-    };
-    return Icon(icon, size: _glyph, color: color);
   }
 }

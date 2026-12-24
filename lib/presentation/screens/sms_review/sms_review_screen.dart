@@ -635,15 +635,14 @@ class _SmsCardState extends ConsumerState<_SmsCard> {
                   children: [
                     Text(
                       sms.merchant ?? 'Bank transaction',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppText.bodyStrong(p.ink),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '${sms.bankName ?? 'Unknown bank'} · ${sms.accountRef ?? 'card'} · ${DateFormat('h:mm a').format(sms.date)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: AppText.caption(p.muted),
                     ),
                   ],

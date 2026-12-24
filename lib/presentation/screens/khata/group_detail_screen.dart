@@ -8,6 +8,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/expense_group_model.dart';
+import '../../../data/models/khata_person_model.dart';
 import '../../providers/expense_group_providers.dart';
 import '../../providers/expense_split_providers.dart';
 import '../../widgets/app_card.dart';
@@ -102,6 +103,59 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
             .addMembers(group.id, newIds);
       }
     }
+  }
+
+  Future<void> _confirmRemoveMember(
+    ExpenseGroupModel group,
+    KhataPersonModel member,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final splitCount = await ref
+        .read(expenseGroupRepositoryProvider)
+        .getMemberSplitCount(group.id, member.id);
+    if (!mounted) return;
+
+    final message = splitCount > 0
+        ? '${member.name} appears in $splitCount split expense${splitCount == 1 ? '' : 's'} in this group.\n\n'
+              'Removing them removes them from the active member list only. '
+              'All historical expenses, settlements, and balances will be preserved.'
+        : '${member.name} will be removed from "${group.name}". '
+              'They remain in your Khata people list and can be re-added anytime.';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove ${member.name}?'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: ctx.palette.expense),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final ok = await ref
+        .read(expenseGroupControllerProvider.notifier)
+        .removeMember(group.id, member.id);
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Removed ${member.name} from "${group.name}".'
+              : 'Could not remove ${member.name}.',
+        ),
+      ),
+    );
   }
 
   @override
@@ -248,8 +302,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                               Text(
                                 group.description!,
                                 style: AppText.caption(p.muted),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                               ),
                             ],
                             const SizedBox(height: 4),
@@ -345,22 +398,13 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                       ),
                                       IconButton(
                                         icon: const Icon(
-                                          Icons.remove_circle_outline,
+                                          Icons.person_remove_outlined,
                                           size: 20,
                                         ),
-                                        color: p.muted,
+                                        color: p.expense,
                                         tooltip: 'Remove from group',
-                                        onPressed: () async {
-                                          await ref
-                                              .read(
-                                                expenseGroupControllerProvider
-                                                    .notifier,
-                                              )
-                                              .removeMember(
-                                                group.id,
-                                                member.id,
-                                              );
-                                        },
+                                        onPressed: () =>
+                                            _confirmRemoveMember(group, member),
                                       ),
                                     ],
                                   ),
@@ -406,16 +450,31 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                       Expanded(
                                         child: Text(
                                           split.title,
+                                          softWrap: true,
                                           style: AppText.bodyStrong(p.ink),
                                         ),
                                       ),
-                                      Text(
-                                        CurrencyFormatter.format(
-                                          split.totalAmount,
-                                        ),
-                                        style: AppText.amount(
-                                          p.primary,
-                                          size: 16,
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        flex: 0,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 140,
+                                          ),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerRight,
+                                            child: Text(
+                                              CurrencyFormatter.format(
+                                                split.totalAmount,
+                                              ),
+                                              maxLines: 1,
+                                              style: AppText.amount(
+                                                p.primary,
+                                                size: 16,
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -427,8 +486,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen>
                                         child: Text(
                                           'Paid by: ${split.isUserPayer ? 'You' : (split.payerName ?? 'Someone')}',
                                           style: AppText.caption(p.muted),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                          softWrap: true,
                                         ),
                                       ),
                                       const SizedBox(width: 8),

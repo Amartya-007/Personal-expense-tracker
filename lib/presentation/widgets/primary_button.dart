@@ -37,7 +37,8 @@ class PrimaryButton extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.fast,
           width: double.infinity,
-          height: 54,
+          constraints: const BoxConstraints(minHeight: 54),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             gradient: enabled || loading
                 ? LinearGradient(
@@ -69,12 +70,21 @@ class PrimaryButton extends StatelessWidget {
                 : Row(
                     key: const ValueKey('label'),
                     mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (icon != null) ...[
                         Icon(icon, size: 20, color: fg),
                         const SizedBox(width: 8),
                       ],
-                      Text(label, style: AppText.button(fg)),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.button(fg),
+                        ),
+                      ),
                     ],
                   ),
           ),

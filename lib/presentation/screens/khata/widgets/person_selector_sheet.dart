@@ -48,11 +48,9 @@ class PersonSelectorSheet extends ConsumerStatefulWidget {
           padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
           child: Material(
             color: p.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(28),
-            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             clipBehavior: Clip.antiAlias,
-            child: Container(
+            child: SizedBox(
               width: double.infinity,
               height: sheetHeight,
               child: SafeArea(
